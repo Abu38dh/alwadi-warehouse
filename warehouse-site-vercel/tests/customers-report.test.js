@@ -169,3 +169,33 @@ test('رفع قائمة العملاء: البرنامج يقرأ الملف، �
     assert.match(await admin.html('/admin/customers'), /الملف لازم يكون PDF أو CSV/);
   } finally { await site.close(); }
 });
+
+test('تقرير كبير ينرسل مضغوط ويوصل، ولو وقف يتحدث والبرنامج شغّال يطلع تنبيه', async () => {
+  const zlib = require('zlib');
+  const site = await startSite();
+  try {
+    const admin = await setupAdmin(site);
+    const key = await newKey(admin);
+    // 40 ألف مستند: بدون ضغط فوق حد فيرسيل (4.5 ميقا)
+    const big = snapshot();
+    for (let i = 0; i < 40000; i++) big.records.push({ customer: '0004', type: 'invoice', status: 'sent', group: 'عميل رقم 0004', device: 'الجهاز الرئيسي', file: `Invoice_${i}_29_11_2026 09_00_00 ص.pdf`, at: iso(i % 300), sentAt: iso(i % 300) });
+    const raw = Buffer.from(JSON.stringify(big));
+    assert.ok(raw.length > 4.5 * 1024 * 1024, 'بدون ضغط ما يمر');
+    const gz = zlib.gzipSync(raw);
+    assert.ok(gz.length < 4 * 1024 * 1024, 'مضغوط يمر');
+    const res = await fetch(`${site.base}/api/integration/customer-report`, {
+      method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', 'content-encoding': 'gzip' }, body: gz
+    });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).records, big.records.length);
+
+    // البرنامج شغّال لكن آخر تقرير من 3 ساعات: تنبيه
+    const beat = () => fetch(`${site.base}/api/integration/engine/sync`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ state: { status: { status: 'connected' } }, results: [] }) });
+    await beat();
+    let page = await admin.html('/admin/customers');
+    assert.doesNotMatch(page, /التقرير ما تحدّث من/);
+    site.db.prepare("UPDATE settings SET value_json = json_set(value_json, '$.receivedAt', ?) WHERE key = 'customer_report_meta'").run(iso(0.125));
+    page = await admin.html('/admin/customers');
+    assert.match(page, /التقرير ما تحدّث من/);
+  } finally { await site.close(); }
+});

@@ -9,7 +9,7 @@
 <div class="dash-grid">
   <div class="dash-col">
     <section class="card">
-      <div class="card-title"><span class="card-icon tone-preparing"><%- icon('package') %></span><h2>الموظفون (اللي يجهّزون الطلبات)</h2></div>
+      <div class="card-title"><span class="card-icon tone-preparing"><%- icon('package') %></span><h2>الموظفون (اللي يجهّزون الفسوحات)</h2></div>
       <form method="post" action="/admin/workers" class="inline-add" data-once>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <label for="new-worker" class="sr-only">اسم الموظف</label>
@@ -29,13 +29,13 @@
           </div>
           <details>
             <summary class="summary-link"><%- icon('edit') %> تعديل</summary>
-            <form method="post" action="/admin/workers/<%= w.id %>" class="form form-tight" data-once>
+            <form method="post" action="/admin/workers/<%= w.id %>" class="form form-tight" data-once data-confirm="متأكد من إيقاف الموظف؟" data-confirm-if data-confirm-danger>
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">
               <label for="worker-<%= w.id %>">الاسم</label>
               <input class="input" id="worker-<%= w.id %>" name="name" type="text" value="<%= w.name %>" maxlength="60" required>
               <%- include('partials/branch-select', { id: 'worker-branch-' + w.id, current: w.branch, compact: false }) %>
               <label class="check">
-                <input type="checkbox" name="active" value="1"<%= w.active ? ' checked' : '' %>>
+                <input type="checkbox" name="active" value="1"<%= w.active ? ' checked' : '' %> data-confirm-trigger>
                 <span>فعّال</span>
               </label>
               <div class="form-actions">
@@ -75,7 +75,7 @@
           </div>
           <details>
             <summary class="summary-link"><%- icon('edit') %> تعديل</summary>
-            <form method="post" action="/admin/couriers/<%= c.id %>" class="form form-tight" data-once>
+            <form method="post" action="/admin/couriers/<%= c.id %>" class="form form-tight" data-once data-confirm="متأكد من إيقاف الموصل؟" data-confirm-if data-confirm-danger>
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">
               <label for="name-<%= c.id %>">الاسم</label>
               <input class="input" id="name-<%= c.id %>" name="name" type="text" value="<%= c.name %>" maxlength="80" required>
@@ -83,7 +83,7 @@
               <input class="input" id="phone-<%= c.id %>" name="phone" type="tel" dir="ltr" value="<%= c.phone || '' %>" maxlength="20" inputmode="tel">
               <%- include('partials/branch-select', { id: 'courier-branch-' + c.id, current: c.branch, compact: false }) %>
               <label class="check">
-                <input type="checkbox" name="active" value="1"<%= c.active ? ' checked' : '' %>>
+                <input type="checkbox" name="active" value="1"<%= c.active ? ' checked' : '' %> data-confirm-trigger>
                 <span>فعّال</span>
               </label>
               <div class="form-actions">

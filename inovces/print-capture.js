@@ -125,23 +125,60 @@ function startPrintCapture({ pipeName = DEFAULT_PIPE_NAME, targetDir, log = cons
  * أثناء انشغال البرنامج الرئيسي بقراءة ملفات PDF أو الإرسال (التأخير كان يسبب انقطاع الطباعة).
  * @returns {Promise<{close: Function}|null>}
  */
-function startPrintCaptureInWorker({ pipeName = DEFAULT_PIPE_NAME, targetDir, log = console }) {
-  return new Promise((resolve) => {
-    let settled = false;
-    const done = (value) => { if (!settled) { settled = true; resolve(value); } };
-    const worker = new Worker(__filename, { workerData: { printCaptureWorker: true, pipeName, targetDir } });
+function startPrintCaptureInWorker({ pipeName = DEFAULT_PIPE_NAME, targetDir, log = console, restartDelaysMs = [5000, 15000, 30000, 60000], WorkerImpl = Worker }) {
+  // الاستقبال لو وقف بعد ما اشتغل (خطأ في الخيط) يرجع يشتغل لحاله — بدونه الطباعة تتكدس بأخطاء وما يدري أحد
+  let worker = null;
+  let closed = false;
+  let failures = 0;
+  let timer = null;
 
-    worker.on('message', (m) => {
+  function spawn(onFirst) {
+    let started = false;
+    let ended = false;
+    const w = new WorkerImpl(__filename, { workerData: { printCaptureWorker: true, pipeName, targetDir } });
+    worker = w;
+    const end = (reason) => {
+      if (ended) return;
+      ended = true;
+      if (worker === w) worker = null;
+      // أول تشغيل فشل: نفس السلوك القديم (المتصل يعرف إن الطابعة ما اشتغلت)
+      if (!started && onFirst) { onFirst(false); return; }
+      if (closed) return;
+      // وقف (أو محاولة الرجوع ما نجحت): نحاول بعد شوي، وننتظر أكثر لو تكرر
+      const delay = restartDelaysMs[Math.min(failures, restartDelaysMs.length - 1)];
+      failures++;
+      log.error(`❌ [الطابعة] توقف استقبال الطباعة${reason ? ` (${reason})` : ''} — يرجع يشتغل بعد ${Math.round(delay / 1000)} ثانية.`);
+      timer = setTimeout(() => { timer = null; if (!closed) spawn(null); }, delay);
+      if (timer.unref) timer.unref();
+    };
+    w.on('message', (m) => {
       if (!m) return;
       if (m.type === 'log') (log[m.level] || log.log).call(log, m.text);
-      else if (m.type === 'started') done({ close: () => worker.terminate() });
-      else if (m.type === 'failed') { worker.terminate(); done(null); }
+      else if (m.type === 'started') {
+        started = true;
+        if (onFirst) { onFirst(true); return; }
+        log.log('✅ [الطابعة] رجع استقبال الطباعة يشتغل.');
+        // اشتغل دقيقة بدون مشاكل: العدّاد يرجع من الأول
+        const calm = setTimeout(() => { if (worker === w) failures = 0; }, 60000);
+        if (calm.unref) calm.unref();
+      } else if (m.type === 'failed') {
+        w.terminate();
+        end('تعذر فتح الطابعة');
+      }
     });
-    worker.on('error', (err) => {
-      log.error(`❌ [الطابعة] توقف استقبال الطباعة بسبب خطأ: ${err.message}`);
-      done(null);
+    w.on('error', (err) => end(err && err.message));
+    w.on('exit', () => end(started ? 'الخيط طلع' : ''));
+  }
+
+  const handle = {
+    close: () => { closed = true; if (timer) clearTimeout(timer); if (worker) worker.terminate(); },
+    running: () => !!worker
+  };
+  return new Promise((resolve) => {
+    spawn((ok) => {
+      if (!ok) { closed = true; resolve(null); return; }
+      resolve(handle);
     });
-    worker.on('exit', () => done(null));
   });
 }
 

@@ -108,7 +108,7 @@ function integrationRouter({ config, db }) {
   });
 
   // تقرير العملاء من البرنامج (قائمة العملاء + سجل المستندات) — يوصل لما تتغير البيانات
-  router.post('/customer-report', express.json({ limit: '4mb' }), async (req, res) => {
+  router.post('/customer-report', express.json({ limit: '60mb' }), async (req, res) => {
     try {
       const r = await customerReport.saveSnapshot(db, req.body);
       res.json({ ok: true, ...r });

@@ -75,12 +75,17 @@
   <div class="alert alert-success" role="status"><%- icon('check') %><span>تم تحديث قائمة العملاء: <%= lastImp.count %> عميل</span></div>
 <% } %>
 
+<%# البرنامج شغّال لكن التقرير ما تحدّث من ساعتين (البرنامج يرسله كل نص ساعة على الأقل) %>
+<% if (rep && info && info.receivedAt && engine.running && now - Date.parse(info.receivedAt) > 2 * 60 * 60 * 1000) { %>
+  <div class="alert alert-danger" role="alert"><%- icon('alert') %><span>التقرير ما تحدّث من <%= formatWhen(info.receivedAt) %></span></div>
+<% } %>
+
 <% if (!rep) { %>
   <section class="card"><p><%- icon('alert') %> بيانات التقرير ما وصلت من برنامج الواتساب للحين</p></section>
 <% } else { %>
 
 <section class="card report-filters">
-  <form class="report-range" method="get" action="/admin/customers">
+  <form class="report-range" id="cust-range" method="get" action="/admin/customers" data-swap="cust-range cust-filters cust-results">
     <label>من <input class="input" type="date" name="from" value="<%= rep.from %>" dir="ltr"></label>
     <label>إلى <input class="input" type="date" name="to" value="<%= rep.to %>" dir="ltr"></label>
     <% if (repOptions.length > 1) { %>
@@ -93,13 +98,13 @@
     <% } %>
     <label>رقم العميل <input class="input" name="q" value="<%= query.q || '' %>" inputmode="numeric" dir="ltr" maxlength="12"></label>
     <% if (filter !== 'all') { %><input type="hidden" name="filter" value="<%= filter %>"><% } %>
-    <button type="submit" class="btn btn-ghost">تطبيق</button>
+    <button type="submit" class="btn btn-ghost">عرض</button>
     <a class="btn btn-primary" href="/admin/customers/export.xlsx<%= qs({}) %>"><%- icon('download') %> تحميل Excel</a>
   </form>
 </section>
 
 <%# الأرقام هي نفسها أزرار الفلتر %>
-<nav class="filter-tiles" aria-label="تصفية العملاء">
+<nav class="filter-tiles" id="cust-filters" aria-label="تصفية العملاء" data-swap="cust-range cust-filters cust-results">
   <% Object.keys(filters).forEach(function (k) { %>
     <a class="filter-tile filter-<%= k %><%= filter === k ? ' active' : '' %>" href="/admin/customers<%= qs({ filter: k === 'all' ? '' : k }) %>"<%= filter === k ? ' aria-current="true"' : '' %>>
       <span class="filter-tile-count"><%= filterCounts[k] %></span>
@@ -108,7 +113,7 @@
   <% }) %>
 </nav>
 
-<section class="card">
+<section class="card" id="cust-results">
   <div class="card-title"><span class="card-icon"><%- icon('users') %></span><h2>العملاء (<%= rows.length %>)</h2></div>
   <% if (!rows.length) { %><p class="card-sub card-sub-end">ما فيه عملاء بهذا الفلتر</p><% } else { %>
   <div class="branch-scroll cust-table">

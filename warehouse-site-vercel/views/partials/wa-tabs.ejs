@@ -3,7 +3,7 @@
   <div class="page-head-text">
     <h1>واتساب والإرسال</h1>
   </div>
-  <form method="post" action="/admin/whatsapp/restart" data-once data-confirm="إعادة تشغيل نظام الإرسال؟ الإرسال يوقف ثواني ويكمل.">
+  <form method="post" action="/admin/whatsapp/restart" data-once data-confirm="إعادة تشغيل برنامج الواتساب؟">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <input type="hidden" name="back" value="/admin/whatsapp<%= tab === 'overview' ? '' : '/' + tab %>">
     <button type="submit" class="btn btn-ghost btn-small"><%- icon('refresh') %> إعادة تشغيل الإرسال</button>

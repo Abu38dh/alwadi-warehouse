@@ -170,6 +170,12 @@ async function setDeviceBranch(db, deviceId, branch) {
 async function setActive(db, deviceId, active) {
   const r = await db.prepare('UPDATE relay_devices SET active = ? WHERE id = ?').run(active ? 1 : 0, deviceId);
   if (!r.changes) throw new BranchError('الجهاز غير موجود.');
+  // إيقاف جهاز: ملف الطابعة القديم حق فرعه يوقف عن تسجيل أجهزة جديدة — بدونه الجهاز الموقوف يرجع
+  // لو أعاد التركيب باسم كمبيوتر ثاني. الأجهزة الشغّالة في الفرع ما تتأثر، والأجهزة الجديدة تاخذ ملف جديد من الصفحة.
+  if (!active) {
+    const d = await db.prepare('SELECT branch FROM relay_devices WHERE id = ?').get(deviceId);
+    if (d && d.branch && (await installBranches(db)).includes(d.branch)) await rotateInstallKey(db, d.branch);
+  }
 }
 
 // ---------- الأجهزة (من جهاز الفرع) ----------
@@ -183,8 +189,12 @@ async function setActive(db, deviceId, active) {
  */
 async function enrollDevice(db, { installKey, deviceName, deviceId, token: currentToken }) {
   const branch = await branchForInstallKey(db, installKey);
-  if (!branch) return { error: 'wrong_key' };
   const name = cleanName(deviceName, 60) || 'جهاز';
+  if (!branch) {
+    // الجهاز الموقوف نفسه أعاد التركيب (ملف فرعه تجدد لما انوقف): يعرف إنه موقوف بدل "ملف قديم"
+    const last = await db.prepare('SELECT active FROM relay_devices WHERE name = ? COLLATE NOCASE ORDER BY id DESC').get(name);
+    return { error: last && !last.active ? 'stopped' : 'wrong_key' };
+  }
   let existing = null;
   if (deviceId && currentToken) {
     const d = await db.prepare('SELECT * FROM relay_devices WHERE id = ? AND token_hash IS NOT NULL').get(Number(deviceId) || 0);

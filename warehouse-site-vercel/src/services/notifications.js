@@ -20,13 +20,16 @@ const EVENT_LABELS = {
 };
 const STATE_LABELS = {
   pending: 'بانتظار الإرسال',
-  sent: 'أُرسلت',
-  failed: 'ما أُرسلت',
+  sent: 'انرسلت',
+  failed: 'ما انرسلت',
   skipped: 'أُلغيت',
   expired: 'انتهت مدتها'
 };
 const ACK_RESULTS = new Set(['sent', 'failed', 'skipped', 'expired']);
-const PLACEHOLDERS = ['رقم_الفاتورة', 'رقم_المستند', 'اسم_العميل', 'التاريخ'];
+const PLACEHOLDERS = ['رقم_الفاتورة', 'رقم_المستند', 'اسم_العميل', 'التاريخ', 'اسم_الموصل'];
+// اسم الموصل يُعرف بس وقت التسليم
+const COURIER_PLACEHOLDER = 'اسم_الموصل';
+const COURIER_EVENT = 'handed_to_courier';
 
 // الافتراضي: رسالتين فقط ("قيد التجهيز" و"تم الشحن")، وفيها رقم الفاتورة (أمر البيع من الفسح — اللي يعرفه العميل)
 const DEFAULT_CONFIG = {
@@ -35,7 +38,7 @@ const DEFAULT_CONFIG = {
     received: { enabled: false, text: 'السلام عليكم، وصل طلبكم رقم {رقم_الفاتورة} للمستودع وبيبدأ تجهيزه قريباً.' },
     preparing: { enabled: true, text: 'السلام عليكم، طلبكم رقم {رقم_الفاتورة} قيد التجهيز في المستودع.' },
     prepared: { enabled: false, text: 'السلام عليكم، تم تجهيز طلبكم رقم {رقم_الفاتورة} وبيتم شحنه قريباً.' },
-    handed_to_courier: { enabled: true, text: 'السلام عليكم، تم شحن طلبكم رقم {رقم_الفاتورة}. شكراً لتعاملكم معنا.' }
+    handed_to_courier: { enabled: true, text: 'السلام عليكم، تم شحن طلبكم رقم {رقم_الفاتورة} مع الموصل {اسم_الموصل}. شكراً لتعاملكم معنا.' }
   }
 };
 
@@ -94,19 +97,23 @@ async function personNames(db) {
   return [...new Set(rows.map(r => String(r.name || '').trim()).filter(n => n.length >= 2))];
 }
 
-/** فحص نص رسالة: الخانات المسموحة فقط، وبدون أسماء أشخاص */
-function validateTemplate(text, names) {
+/** فحص نص رسالة: الخانات المسموحة فقط، وبدون أسماء أشخاص مكتوبة (اسم الموصل يجي من خانته بس) */
+function validateTemplate(text, names, ev = null) {
   const value = String(text || '').replace(/\r\n/g, '\n').trim();
   if (!value) throw new TemplateError('نص الرسالة فاضي.');
   if (value.length > 500) throw new TemplateError('نص الرسالة طويل (الحد 500 حرف).');
   for (const m of value.matchAll(/\{([^{}]*)\}/g)) {
-    if (!PLACEHOLDERS.includes(m[1].trim())) {
-      throw new TemplateError(`الخانة {${m[1]}} غير مسموحة. المسموح فقط: {رقم_الفاتورة} {اسم_العميل} {التاريخ}`);
+    const key = m[1].trim();
+    if (!PLACEHOLDERS.includes(key)) {
+      throw new TemplateError(`الخانة {${m[1]}} غير مسموحة. المسموح فقط: {رقم_الفاتورة} {اسم_العميل} {التاريخ} {اسم_الموصل}`);
+    }
+    if (key === COURIER_PLACEHOLDER && ev && ev !== COURIER_EVENT) {
+      throw new TemplateError('{اسم_الموصل} بس في رسالة الشحن.');
     }
   }
   if (/[{}]/.test(value.replace(/\{([^{}]*)\}/g, ''))) throw new TemplateError('في النص قوس { أو } زايد.');
-  const name = findName(value, names);
-  if (name) throw new TemplateError(`النص فيه اسم "${name}" — رسائل العميل ما يكون فيها أسماء موظفين أو موصلين.`);
+  const name = findName(value.replace(/\{([^{}]*)\}/g, ' '), names);
+  if (name) throw new TemplateError(`النص فيه اسم "${name}" — اسم الموصل اكتبه {اسم_الموصل} وهو يتعبّى لحاله.`);
   return value;
 }
 
@@ -122,7 +129,7 @@ async function saveConfig(db, input) {
   for (const ev of EVENTS) {
     const e = (input.events && input.events[ev]) || {};
     try {
-      events[ev] = { enabled: !!e.enabled, text: validateTemplate(e.text, names) };
+      events[ev] = { enabled: !!e.enabled, text: validateTemplate(e.text, names, ev) };
     } catch (err) {
       if (err instanceof TemplateError) throw new TemplateError(`رسالة "${EVENT_LABELS[ev]}": ${err.message}`);
       throw err;
@@ -140,9 +147,12 @@ function render(template, doc, now = Date.now()) {
     'رقم_الفاتورة': (doc && doc.sales_order_no) || '',
     'رقم_المستند': (doc && (doc.sales_order_no || doc.doc_no)) || '',
     'اسم_العميل': (doc && doc.customer_name) || '',
-    'التاريخ': formatRiyadh(new Date(now).toISOString()).split(' ')[0]
+    'التاريخ': formatRiyadh(new Date(now).toISOString()).split(' ')[0],
+    'اسم_الموصل': (doc && doc.courier_name) || ''
   };
   return String(template)
+    // الموصل غير معروف: تنشال معه "مع الموصل" اللي قبله
+    .replace(/(?:(?:مع\s+)?الموصل\s*)?\{\s*اسم_الموصل\s*\}/g, (all) => (values['اسم_الموصل'] ? all.replace(/\{[^{}]*\}/, values['اسم_الموصل']) : ''))
     // الرقم ما انقرأ: تنشال معه كلمة "رقم" اللي قبله ("طلبكم رقم {…} قيد التجهيز" => "طلبكم قيد التجهيز")
     .replace(/(?:رقم\s*)?\{\s*(رقم_الفاتورة|رقم_المستند)\s*\}/g, (all, key) => (values[key] ? all.replace(/\{[^{}]*\}/, values[key]) : ''))
     .replace(/\{([^{}]*)\}/g, (_, key) => values[key.trim()] ?? '')
@@ -153,7 +163,7 @@ function render(template, doc, now = Date.now()) {
     .trim();
 }
 
-const EXAMPLE_DOC = { sales_order_no: '1911020', customer_name: 'مؤسسة النخبة' };
+const EXAMPLE_DOC = { sales_order_no: '1911020', customer_name: 'مؤسسة النخبة', courier_name: 'سالم' };
 
 // ---------- تجهيز الرسائل (داخل نفس عملية تغيير الحالة) ----------
 
@@ -166,7 +176,7 @@ async function enqueueForEvent(db, { docId, eventType, eventId = null, attachmen
   const hasFiles = Array.isArray(attachmentIds) && attachmentIds.length > 0;
   // رسالة موقوفة من الإعدادات: ما تنرسل — إلا لو معها سند (السند يروح لحاله بدون نص)
   if (!ev || (!ev.enabled && !hasFiles)) return null;
-  const doc = await db.prepare('SELECT id, customer_number, customer_name, doc_no, sales_order_no FROM documents WHERE id = ?').get(docId);
+  const doc = await db.prepare('SELECT d.id, d.customer_number, d.customer_name, d.doc_no, d.sales_order_no, c.name AS courier_name FROM documents d LEFT JOIN couriers c ON c.id = d.courier_id WHERE d.id = ?').get(docId);
   if (!doc || !doc.customer_number) return null; // بدون رقم عميل ما نعرف قروبه
   // نفس الرسالة ما تتكرر للعميل (مثلاً بعد تصحيح الحالة ورجوعها)
   if (await db.prepare("SELECT 1 AS x FROM wa_notifications WHERE document_id = ? AND target = 'customer_group' AND event_type = ? AND state IN ('pending', 'sent')").get(docId, eventType)) {

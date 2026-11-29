@@ -2,7 +2,7 @@
 
 <div class="page-head">
   <div class="page-head-text">
-    <h1>الربط مع البرنامج</h1>
+    <h1>الربط مع برنامج الواتساب</h1>
   </div>
 </div>
 
@@ -25,8 +25,8 @@
       <dd><% if (info.exists) { %><span class="badge badge-success">موجود</span> أُنشئ <%= formatRiyadh(info.createdAt) %><% } else { %><span class="badge badge-danger">لم يُنشأ بعد</span><% } %></dd>
     </div>
     <div>
-      <dt>آخر اتصال من البرنامج</dt>
-      <dd><% if (info.lastSeenAt) { %><%= formatRiyadh(info.lastSeenAt) %> <span class="muted">(<%= timeAgoAr(info.lastSeenAt) %>)</span><% } else { %>لم يتصل البرنامج بعد<% } %></dd>
+      <dt>آخر اتصال من برنامج الواتساب</dt>
+      <dd><% if (info.lastSeenAt) { %><%= formatRiyadh(info.lastSeenAt) %> <span class="muted">(<%= timeAgoAr(info.lastSeenAt) %>)</span><% } else { %>لم يتصل برنامج الواتساب بعد<% } %></dd>
     </div>
   </dl>
 </section>
@@ -35,7 +35,7 @@
   <div class="card-title"><span class="card-icon"><%- icon('info') %></span><h2>طريقة الربط</h2></div>
   <ol class="steps">
     <li><span class="step-num">1</span><span>اضغط "إنشاء مفتاح جديد" تحت، وانسخ المفتاح.</span></li>
-    <li><span class="step-num">2</span><span>في برنامج إرسال المستندات: الإعدادات ← <strong>المستودع (الفسوحات)</strong>.</span></li>
+    <li><span class="step-num">2</span><span>في برنامج الواتساب: الإعدادات ← <strong>المستودع (الفسوحات)</strong>.</span></li>
     <li>
       <span class="step-num">3</span>
       <span class="steps-body">الصق رابط الموقع:
@@ -49,7 +49,7 @@
   </ol>
 
   <form method="post" action="/admin/integration/rotate"
-        <% if (info.exists) { %>data-confirm="إنشاء مفتاح جديد يوقف المفتاح الحالي فوراً، والبرنامج ما راح يرفع أي فسح للموقع لين تحط له المفتاح الجديد. متأكد؟"<% } %>>
+        <% if (info.exists) { %>data-confirm="متأكد من إنشاء مفتاح جديد؟" data-confirm-danger<% } %>>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <button type="submit" class="btn <%= info.exists ? 'btn-ghost' : 'btn-primary' %> btn-block"><%- icon('refresh') %> إنشاء مفتاح جديد</button>
   </form>

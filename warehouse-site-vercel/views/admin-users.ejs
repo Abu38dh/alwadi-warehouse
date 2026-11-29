@@ -64,7 +64,7 @@
     </div>
     <details>
       <summary class="summary-link"><%- icon('edit') %> تعديل</summary>
-      <form method="post" action="/admin/users/<%= u.id %>" class="form form-tight" data-once>
+      <form method="post" action="/admin/users/<%= u.id %>" class="form form-tight" data-once data-confirm="متأكد من إيقاف الحساب؟" data-confirm-if data-confirm-danger>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <label for="full-name-<%= u.id %>">الاسم</label>
         <input class="input" id="full-name-<%= u.id %>" name="full_name" type="text" value="<%= u.full_name %>" maxlength="80" required>
@@ -81,7 +81,7 @@
         </select>
         </div>
         <label class="check">
-          <input type="checkbox" name="active" value="1"<%= u.active ? ' checked' : '' %>>
+          <input type="checkbox" name="active" value="1"<%= u.active ? ' checked' : '' %> data-confirm-trigger>
           <span>فعّال (يقدر يدخل)</span>
         </label>
         <div class="form-actions">
@@ -92,7 +92,7 @@
     </details>
     <details>
       <summary class="summary-link"><%- icon('lock') %> تغيير كلمة المرور</summary>
-      <form method="post" action="/admin/users/<%= u.id %>/password" class="form form-tight" autocomplete="off" data-once>
+      <form method="post" action="/admin/users/<%= u.id %>/password" class="form form-tight" autocomplete="off" data-once data-confirm="متأكد من تغيير كلمة المرور؟" data-confirm-danger>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <label for="password-<%= u.id %>">كلمة المرور الجديدة</label>
         <input class="input" id="password-<%= u.id %>" name="password" type="password" dir="ltr" autocomplete="new-password" minlength="8" required>

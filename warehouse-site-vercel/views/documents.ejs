@@ -29,15 +29,15 @@
 
 <% if (search && (locals.handedMatches || []).length) { %>
   <section class="card handed-matches">
-    <div class="card-title"><span class="card-icon tone-handed"><%- icon('truck') %></span><h2>انسلّمت للموصل (<%= handedMatches.length %>)</h2></div>
+    <div class="card-title"><span class="card-icon tone-handed"><%- icon('truck') %></span><h2>سُلّم للموصل (<%= handedMatches.length %>)</h2></div>
     <ul class="item-list">
       <% handedMatches.forEach(function (d) { %>
         <li class="waiting-row">
           <div class="waiting-main">
             <strong><%= d.title %></strong><span class="muted"> · <%= d.customer_name || (d.customer_number ? 'عميل ' + d.customer_number : 'العميل غير معروف') %></span>
-            <div class="item-meta">انسلّم <%= formatWhen(d.handed_over_at) %><%= d.courier_name ? ' للموصل ' + d.courier_name : '' %><%= d.preparer_name ? ' · جهّزه ' + d.preparer_name : '' %></div>
+            <div class="item-meta">سُلّم <%= formatWhen(d.handed_over_at) %><%= d.courier_name ? ' للموصل ' + d.courier_name : '' %><%= d.preparer_name ? ' · جهّزه ' + d.preparer_name : '' %></div>
           </div>
-          <span class="status status-handed_to_courier">سُلّمت</span>
+          <span class="status status-handed_to_courier">سُلّم للموصل</span>
         </li>
       <% }) %>
     </ul>

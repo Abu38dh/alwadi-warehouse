@@ -28,7 +28,7 @@
             <tr>
               <td><%= formatRiyadh(h.at) %></td>
               <td><%= h.typeLabel %></td>
-              <td><% if (h.status === 'sent') { %><span class="text-success">انرسل</span><% } else if (h.status === 'review') { %><span class="text-danger">ما انرسل (تحتاج مراجعة)</span><% } else if (h.status === 'cash') { %>نقدي<% } else if (h.status === 'stopped') { %>موقوف<% } else { %><%= h.status %><% } %></td>
+              <td><% if (h.status === 'sent') { %><span class="text-success">انرسلت</span><% } else if (h.status === 'review') { %><span class="text-danger">ما انرسلت (تحتاج مراجعة)</span><% } else if (h.status === 'cash') { %>نقدي<% } else if (h.status === 'stopped') { %>موقوف<% } else { %><%= h.status %><% } %></td>
               <td class="td-start"><%= h.group ? 'قروب: ' + h.group : (h.reason || h.file || '') %></td>
             </tr>
           <% }) %>

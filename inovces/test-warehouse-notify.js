@@ -44,7 +44,9 @@ async function startFakeSite({ apiKey = 'k' } = {}) {
     req.on('end', () => {
       const reply = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
       if (req.headers.authorization !== `Bearer ${apiKey}`) return reply(401, { ok: false });
-      const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : null;
+      const rawBody = Buffer.concat(chunks);
+      if (req.headers['content-encoding'] === 'gzip') (state.gzipped = state.gzipped || []).push(req.url);
+      const body = chunks.length ? JSON.parse((req.headers['content-encoding'] === 'gzip' ? require('zlib').gunzipSync(rawBody) : rawBody).toString('utf8')) : null;
       const fm = /^\/api\/integration\/notifications\/(\d+)\/attachments\/(\d+)$/.exec(req.url);
       if (req.method === 'GET' && fm) {
         const f = state.files[`${fm[1]}/${fm[2]}`];
@@ -77,6 +79,7 @@ async function startFakeSite({ apiKey = 'k' } = {}) {
       }
       if (req.method === 'POST' && req.url === '/api/integration/customer-report') {
         if (state.noReports) return reply(404, { ok: false });
+        if (state.reportTooBig) return reply(413, { ok: false, message: 'كبير' });
         (state.reports = state.reports || []).push(body);
         return reply(200, { ok: true });
       }
@@ -484,6 +487,43 @@ test('سند التسليم: ينحمّل من الموقع وينرسل مع ن
   assert.match(lastAck().reason, /السند/);
 });
 
+test('رسالة الشحن بأكثر من صورة: لو انقطع الواتساب بعد أول صورة، الإعادة تكمل من الثانية (ما تتكرر الأولى)', async () => {
+  reset();
+  const sent = fakeWhatsApp();
+  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(50, 1)]);
+  const id = ++nextId;
+  for (const a of [11, 12, 13]) site.state.files[`${id}/${a}`] = { mime: 'image/jpeg', data: jpg };
+  const m = { ...msg(id, { text: 'تم شحن طلبكم.' }), max_age_minutes: 60, attachments: [11, 12, 13].map(a => ({ id: a, mime: 'image/jpeg' })) };
+
+  // الصورة الأولى تروح، وبعدها الواتساب ينقطع
+  const notReady = Object.assign(new Error('not ready'), { code: 'WA_NOT_READY' });
+  let calls = 0;
+  const realSent = sent;
+  app._test.setWhatsApp({ ready: true, media: MessageMedia, fakeClient: {
+    async getChatById(cid) { const g = GROUPS.find(x => x.id === cid); return g ? { isGroup: true, id: { _serialized: g.id }, name: g.name } : null; },
+    async sendMessage(chatId, content, options) {
+      if (++calls === 2) throw notReady;
+      realSent.push({ content: content.filename, caption: options && options.caption });
+      return { ack: true };
+    }
+  } });
+  assert.equal(await app.deliverCustomerMessage(m), app._test.REQUEUE);
+  assert.deepEqual(realSent.map(x => x.content), ['سند التسليم 1.jpeg']);
+
+  // رجع الواتساب: يكمل الثانية والثالثة بس، وبدون النص (النص راح مع الأولى)
+  fakeWhatsApp();
+  const resent = [];
+  app._test.setWhatsApp({ ready: true, media: MessageMedia, fakeClient: {
+    async getChatById(cid) { const g = GROUPS.find(x => x.id === cid); return g ? { isGroup: true, id: { _serialized: g.id }, name: g.name } : null; },
+    async sendMessage(chatId, content, options) { resent.push({ content: content.filename, caption: options && options.caption }); return { ack: true }; }
+  } });
+  assert.equal(await app.deliverCustomerMessage(m), true);
+  assert.deepEqual(resent.map(x => x.content), ['سند التسليم 2.jpeg', 'سند التسليم 3.jpeg']);
+  assert.ok(resent.every(x => !x.caption));
+  assert.equal(lastAck().result, 'sent');
+  assert.equal(app.warehouseNotifier().sentParts(id), 0, 'انمسح بعد ما انتهت');
+});
+
 test('قائمة العملاء من الموقع على خطوتين: قراءة بس (بدون تغيير) ثم الحفظ بعد موافقة الإدارة', async () => {
   const { importCustomersFromSite, customerReportSnapshot } = app._test;
   const before = (customerReportSnapshot() || { customers: [] }).customers.length;
@@ -543,6 +583,10 @@ test('أوامر الموقع: بس الأوامر المسموحة تتنفذ',
   assert.equal(r.status, 403);
   const r2 = await app._test.runRemoteCommand({ method: 'DELETE', path: '/api/settings' });
   assert.equal(r2.status, 403);
+  // الإعدادات: الخانات اللي برا صفحات الموقع (مجلد الفواتير، عنوان الموقع، المفتاح) ما تتغير من بعيد
+  const r3 = await app._test.runRemoteCommand({ method: 'POST', path: '/api/settings', body: { invoicesDir: 'C:/evil', siteUrl: 'https://evil.example', apiKey: 'x' } });
+  assert.equal(r3.status, 400);
+  assert.notEqual(app.CONFIG.invoicesDir, 'C:/evil');
 });
 
 test('تغيّر عنوان الموقع: ذاكرة الرسائل المرسلة تنمسح (أرقام الموقع الجديد تبدأ من 1 وما تنحسب "أُرسلت من قبل")', async () => {
@@ -597,5 +641,77 @@ test('تلميحات الموقع: ما يسأل عن الرسائل على ال
     await n.poll();
     assert.deepEqual(queued.map(m => m.id), [5]);
     assert.equal(n.shouldPoll('relay'), true);
+  } finally { n.stop(); await site.close(); }
+});
+
+test('أمر الموقع ما يتعاد بعد إعادة تشغيل البرنامج: النتيجة المحفوظة ترجع، والأمر اللي انقطع في نصه ما يتنفذ لحاله', async () => {
+  const site = await startFakeSite();
+  const stateFile = path.join(TMP, 'notify-commands.json');
+  const ran = [];
+  const make = (runCommand) => newNotifier(site, { stateFile, getEngineState: async () => ({ status: { status: 'connected' } }), runCommand }).n;
+  try {
+    // إعادة التشغيل: نفّذها، والبرنامج طلع قبل ما توصل النتيجة للموقع
+    const a = make(async (c) => { ran.push(c.path); return { status: 200, json: { success: true } }; });
+    site.state.commands = [{ id: 'r1', method: 'POST', path: '/__restart' }];
+    site.state.down = false;
+    const realRequest = a.request.bind(a);
+    let calls = 0;
+    a.request = async (...args) => { if (++calls > 1) throw new Error('البرنامج طلع'); return realRequest(...args); };
+    await a.syncRemote();
+    assert.deepEqual(ran, ['/__restart']);
+    a.stop();
+
+    // البرنامج رجع، والموقع يرجّع نفس الأمر (ما وصلته النتيجة): ما يعيد التشغيل مرة ثانية
+    const b = make(async (c) => { ran.push(c.path); return { status: 200, json: { success: true } }; });
+    site.state.commands = [{ id: 'r1', method: 'POST', path: '/__restart' }];
+    await b.syncRemote();
+    assert.deepEqual(ran, ['/__restart'], 'ما تكرر');
+    const sent = site.state.syncs.flatMap(x => x.results || []).filter(r => r.id === 'r1');
+    assert.deepEqual(sent[sent.length - 1], { id: 'r1', status: 200, json: { success: true } }, 'النتيجة المحفوظة وصلت');
+    b.stop();
+
+    // أمر انقطع في نصه (البرنامج طفى أثناء التنفيذ): ما يتعاد، والإدارة تشوف إنه انقطع
+    const c = make(async () => { throw Object.assign(new Error('x'), { never: true }); });
+    c.saveCommand('d1', null);
+    site.state.commands = [{ id: 'd1', method: 'POST', path: '/api/retry-document', body: {} }];
+    await c.syncRemote();
+    const d1 = site.state.syncs.flatMap(x => x.results || []).find(r => r.id === 'd1');
+    assert.equal(d1.status, 500);
+    assert.match(d1.json.message, /انقطع التنفيذ/);
+    c.stop();
+
+    // أوامر القراءة (GET) عادي تتعاد بعد إعادة التشغيل
+    const reads = [];
+    const d = make(async (cmd) => { reads.push(cmd.id); return { status: 200, json: { ok: 1 } }; });
+    site.state.commands = [{ id: 'g1', method: 'GET', path: '/api/document-data?x=1' }];
+    await d.syncRemote();
+    d.stop();
+    const e = make(async (cmd) => { reads.push(cmd.id); return { status: 200, json: { ok: 1 } }; });
+    site.state.commands = [{ id: 'g1', method: 'GET', path: '/api/document-data?x=1' }];
+    await e.syncRemote();
+    e.stop();
+    assert.deepEqual(reads, ['g1', 'g1']);
+  } finally { await site.close(); }
+});
+
+test('تقرير العملاء ينرسل مضغوط، ولو الموقع رفضه يطلع تنبيه بدل ما يسكت', async () => {
+  const site = await startFakeSite();
+  const warnings = [];
+  const snap = { customers: [{ number: '0004' }], records: Array.from({ length: 2000 }, (_, i) => ({ customer: '0004', type: 'invoice', status: 'sent', file: `Invoice_${i}.pdf`, at: new Date().toISOString() })) };
+  const { n } = newNotifier(site, { getReportSnapshot: () => snap, log: { ...quiet, warn: (t) => warnings.push(t) } });
+  try {
+    const cfg = n.config();
+    await n.pushReport(cfg);
+    assert.deepEqual(site.state.gzipped, ['/api/integration/customer-report']);
+    assert.equal(site.state.reports[0].records.length, 2000);
+    assert.equal(n.status().reportError, null);
+
+    site.state.reportTooBig = true;
+    snap.records.push({ customer: '0004', type: 'invoice', status: 'sent', file: 'new.pdf', at: new Date().toISOString() });
+    await n.pushReport(cfg);
+    assert.match(n.status().reportError.reason, /413/);
+    assert.equal(warnings.length, 1);
+    await n.pushReport(cfg);
+    assert.equal(warnings.length, 1, 'التنبيه مرة كل ساعة مو كل دقيقة');
   } finally { n.stop(); await site.close(); }
 });

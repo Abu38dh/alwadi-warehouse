@@ -14,6 +14,9 @@ const path = require('path');
 
 const TYPE_BY_SUBFOLDER = { 'فواتير': 'invoice', 'مرتجعات': 'return', 'كشوفات': 'statement', 'فسوحات': 'clearance' };
 const TYPE_LABEL = { invoice: 'فاتورة', return: 'مرتجع', statement: 'كشف حساب', clearance: 'فسح' };
+// السجل على الجهاز: آخر سنتين. وللموقع: آخر 13 شهر (يكفي تقرير السنة كاملة)
+const KEEP_DAYS = 730;
+const SITE_DAYS = 400;
 
 const strip0 = (n) => String(n || '').replace(/^0+(?=\d)/, '');
 const isCustomerNumber = (n) => /^\d{1,12}$/.test(String(n || '').trim());
@@ -160,7 +163,21 @@ class CustomerReport {
     this.loadError = (!a.ok ? 'تعذر قراءة سجل العملاء — لن يُكتب فوقه حتى لا يضيع (أعد تشغيل البرنامج)' : '') || (!c.ok ? 'تعذر قراءة قائمة العملاء' : '');
     if (a.fromBackup) console.warn('⚠ سجل العملاء كان تالفاً، تم استرجاعه من النسخة الاحتياطية.');
     if (this.loadError) console.error('❌ ' + this.loadError);
+    this.pruneOld();
     this.index = new Map(this.activity.records.map((r, i) => [r.key || r.file, i]));
+  }
+
+  /** السجل ما يكبر للأبد: اللي أقدم من سنتين ينشال (الملف ينكتب كامل مع كل مستند) */
+  pruneOld(now = Date.now()) {
+    if (!this.activityWritable) return 0;
+    const cutoff = new Date(now - KEEP_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    const before = this.activity.records.length;
+    this.activity.records = this.activity.records.filter(r => !r.at || r.at >= cutoff);
+    const removed = before - this.activity.records.length;
+    if (removed) {
+      try { writeJsonAtomic(this.activityFile, this.activity); } catch (err) { console.error('❌ تعذر حفظ سجل العملاء:', err.message); }
+    }
+    return removed;
   }
 
   /** استبدال قائمة العملاء (السجل لا يتأثر) */
@@ -314,4 +331,4 @@ function localMonth(iso) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
-module.exports = { CustomerReport, parseCustomerListFromItems, parseCustomerListFromCsv, TYPE_LABEL, localMonth, localDate };
+module.exports = { KEEP_DAYS, SITE_DAYS, CustomerReport, parseCustomerListFromItems, parseCustomerListFromCsv, TYPE_LABEL, localMonth, localDate };

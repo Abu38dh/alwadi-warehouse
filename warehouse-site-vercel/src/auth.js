@@ -106,8 +106,8 @@ async function destroyUserSessions(db, userId, exceptSid = '') {
 }
 
 /** رسالة تظهر مرة واحدة في الصفحة التالية (بعد إعادة التوجيه) */
-function flash(req, type, text) {
-  req.session.flash = { type, text };
+function flash(req, type, text, field) {
+  req.session.flash = field ? { type, text, field } : { type, text };
 }
 
 // ---------- القفل بعد محاولات خاطئة ----------
@@ -135,6 +135,47 @@ async function recordFailure(db, config, key, limit = config.lockAfterFails, now
   await db.prepare('INSERT INTO login_throttle (key, fails, locked_until, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET fails = excluded.fails, locked_until = excluded.locked_until, updated_at = excluded.updated_at')
     .run(key, locked ? 0 : fails, locked ? now + config.lockMs : null, now);
   return locked;
+}
+
+/**
+ * حجز محاولة قبل فحص كلمة المرور (بخطوة وحدة في قاعدة البيانات): محاولات كثيرة بنفس اللحظة تنعد كلها،
+ * واللي بعد الحد ترجع مقفلة بدون فحص — قبل كذا 100 محاولة متزامنة كانت تمر كلها قبل القفل.
+ * @returns {Promise<{locked: boolean, ms?: number}>}
+ */
+async function reserveAttempt(db, config, key, limit, now = Date.now()) {
+  const row = await db.prepare(`
+    INSERT INTO login_throttle (key, fails, locked_until, updated_at) VALUES (?, 1, NULL, ?)
+    ON CONFLICT(key) DO UPDATE SET
+      fails = CASE WHEN login_throttle.locked_until > ? THEN login_throttle.fails
+                   WHEN ? - login_throttle.updated_at < ? THEN login_throttle.fails + 1
+                   ELSE 1 END,
+      locked_until = CASE WHEN login_throttle.locked_until > ? THEN login_throttle.locked_until ELSE NULL END,
+      updated_at = CASE WHEN login_throttle.locked_until > ? THEN login_throttle.updated_at ELSE excluded.updated_at END
+    RETURNING fails, locked_until`).get(key, now, now, now, config.lockMs, now, now);
+  if (row && row.locked_until && row.locked_until > now) return { locked: true, ms: row.locked_until - now };
+  if (row && row.fails > limit) {
+    await lockKey(db, config, key, now);
+    return { locked: true, ms: config.lockMs };
+  }
+  return { locked: false };
+}
+
+/** المحاولة المحجوزة طلعت صحيحة: ما تنحسب */
+async function releaseAttempt(db, key) {
+  await db.prepare('UPDATE login_throttle SET fails = MAX(fails - 1, 0) WHERE key = ? AND (locked_until IS NULL OR locked_until = 0)').run(key);
+}
+
+/** المحاولة المحجوزة طلعت خاطئة: لو وصل الحد ينقفل. يعيد true لو صار مقفل */
+async function failAttempt(db, config, key, limit, now = Date.now()) {
+  const row = await db.prepare('SELECT fails, locked_until FROM login_throttle WHERE key = ?').get(key);
+  if (row && row.locked_until && row.locked_until > now) return true;
+  if (row && row.fails >= limit) { await lockKey(db, config, key, now); return true; }
+  return false;
+}
+
+async function lockKey(db, config, key, now) {
+  await db.prepare('UPDATE login_throttle SET fails = 0, locked_until = ?, updated_at = ? WHERE key = ? AND (locked_until IS NULL OR locked_until <= ?)')
+    .run(now + config.lockMs, now, key, now);
 }
 
 async function clearFailures(db, key) {
@@ -233,6 +274,9 @@ module.exports = {
   IP_LOCK_AFTER_FAILS,
   lockRemainingMs,
   recordFailure,
+  reserveAttempt,
+  releaseAttempt,
+  failAttempt,
   clearFailures,
   csrfProtection,
   requireCsrf,

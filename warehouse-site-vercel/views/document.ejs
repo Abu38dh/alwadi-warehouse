@@ -36,7 +36,7 @@
 <% if (doc.modified_flag && files.length > 1) { %>
   <div class="alert alert-info alert-block">
     <div class="alert-row"><%- icon('refresh') %><span>المحاسب عدّل هذا الفسح وطبعه من جديد.</span></div>
-    <a class="btn btn-primary btn-small" href="/documents/<%= doc.id %>/compare"><%- icon('eye') %> وش تغيّر؟</a>
+    <a class="btn btn-primary btn-small" href="/documents/<%= doc.id %>/compare"><%- icon('eye') %> قارن النسخ</a>
   </div>
 <% } else if (doc.modified_flag) { %>
   <div class="alert alert-info"><%- icon('refresh') %><span>وصلت نسخة معدّلة من هذا الفسح.</span></div>
@@ -49,7 +49,7 @@
     <% var currentIndex = stepOrder.indexOf(doc.status); %>
     <% var steps = [
       { label: 'وصل للمستودع', at: doc.received_at, who: '' },
-      { label: 'بدأ التجهيز', at: doc.prep_started_at, who: doc.preparer_name ? ('يجهّزه: ' + doc.preparer_name) : '' },
+      { label: 'قيد التجهيز', at: doc.prep_started_at, who: doc.preparer_name ? ('يجهّزه: ' + doc.preparer_name) : '' },
       { label: 'تم التجهيز', at: doc.prepared_at, who: '' },
       { label: 'سُلّم للموصل', at: doc.handed_over_at, who: doc.courier_name ? ('الموصل: ' + doc.courier_name) : '' }
     ]; %>
@@ -76,11 +76,11 @@
 
     <%# ---------- الخطوة التالية ---------- %>
     <% if (doc.status === 'received') { %>
-      <%# بدء التجهيز: اختيار الموظف اللي يجهّز الطلب (أو كتابة اسمه) %>
+      <%# بدء التجهيز: اختيار الموظف اللي يجهّز الفسح (أو كتابة اسمه) %>
       <form method="post" action="/documents/<%= doc.id %>/advance" class="card action-card start-prep" data-once>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <input type="hidden" name="expected_status" value="received">
-        <div class="card-title"><span class="card-icon tone-received"><%- icon('user') %></span><h2>مين يجهّز هذا الطلب؟</h2></div>
+        <div class="card-title"><span class="card-icon tone-received"><%- icon('user') %></span><h2>مين يجهّز هذا الفسح؟</h2></div>
         <% if (workers.length) { %>
           <div class="choices choices-grid">
             <% workers.forEach(function (w) { %>
@@ -94,7 +94,7 @@
         <% } else { %>
           <label for="worker_name_new" class="field-label">اسم الموظف:</label>
         <% } %>
-        <input class="input" id="worker_name_new" name="worker_name_new" type="text" maxlength="60" autocomplete="off" placeholder="مثال: محمد" data-pairs-with="worker_name">
+        <input class="input" id="worker_name_new" name="worker_name_new" type="text" maxlength="60" autocomplete="off" placeholder="مثال: محمد" data-pairs-with="worker_name" data-need="اختر اسم الموظف اللي يجهّز الفسح أو اكتبه.">
         <button type="submit" class="btn btn-primary btn-block btn-big"><%- icon('package') %> بدء التجهيز</button>
       </form>
     <% } else if (nextStep) { %>
@@ -108,7 +108,7 @@
       <form method="post" action="/handover" class="card action-card handover-form" enctype="multipart/form-data" data-once>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <input type="hidden" name="doc_ids" value="<%= doc.id %>">
-        <div class="card-title"><span class="card-icon tone-handed"><%- icon('truck') %></span><h2>مين الموصل اللي استلم الطلب؟</h2></div>
+        <div class="card-title"><span class="card-icon tone-handed"><%- icon('truck') %></span><h2>مين الموصل اللي استلم الفسح؟</h2></div>
         <% if (couriers.length) { %>
           <div class="choices choices-grid">
             <% couriers.forEach(function (c) { %>
@@ -122,16 +122,16 @@
         <% } else { %>
           <label for="courier_name" class="field-label">اسم الموصل:</label>
         <% } %>
-        <input class="input" id="courier_name" name="courier_name" type="text" maxlength="80" autocomplete="off" placeholder="مثال: سالم" data-pairs-with="courier_id">
+        <input class="input" id="courier_name" name="courier_name" type="text" maxlength="80" autocomplete="off" placeholder="مثال: سالم" data-pairs-with="courier_id" data-need="اختر الموصل أو اكتب اسمه.">
         <%# سند التسليم (إجباري): يصوّره من الجوال أو يختار ملف — ويروح مع رسالة الشحن لقروب العميل %>
         <label for="receipt" class="field-label">سند التسليم (صورة أو PDF):</label>
+        <div class="receipt-preview" data-receipt-preview hidden></div>
         <label class="receipt-pick">
-          <input id="receipt" name="receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple required data-receipt>
+          <input id="receipt" name="receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple required data-receipt data-need="صوّر سند التسليم أو اختر ملف.">
           <span class="receipt-pick-btn"><%- icon('upload') %> <span data-receipt-label>صوّر السند أو اختر ملف</span></span>
         </label>
-        <div class="receipt-preview" data-receipt-preview hidden></div>
         <% if (doc.has_open_shortage) { %>
-          <div class="alert alert-warn form-alert"><%- icon('alert') %><span>انتبه: فيه نقص مفتوح على هذا الطلب.</span></div>
+          <div class="alert alert-warn form-alert"><%- icon('alert') %><span>انتبه: فيه نقص مفتوح على هذا الفسح.</span></div>
         <% } %>
         <button type="submit" class="btn btn-primary btn-block btn-big"><%- icon('truck') %> تسليم للموصل</button>
       </form>
@@ -150,7 +150,7 @@
               <form method="post" action="/documents/<%= doc.id %>/shortages/<%= s.id %>/close" class="form" data-once>
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                 <label for="resolution-<%= s.id %>">كيف انحل؟</label>
-                <textarea class="input" id="resolution-<%= s.id %>" name="resolution" rows="2" maxlength="1000" required></textarea>
+                <textarea class="input" id="resolution-<%= s.id %>" name="resolution" rows="2" maxlength="1000" required data-need="اكتب كيف انحل النقص."></textarea>
                 <div class="form-actions">
                   <button type="submit" class="btn btn-primary">إقفال</button>
                   <button type="button" class="btn btn-ghost" data-cancel>إلغاء</button>
@@ -168,7 +168,7 @@
       <form method="post" action="/documents/<%= doc.id %>/notes" class="form form-tight" data-once>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <label for="note-text" class="sr-only">النص</label>
-        <textarea class="input" id="note-text" name="text" rows="2" maxlength="1000" placeholder="الملاحظة أو وصف النقص" required></textarea>
+        <textarea class="input" id="note-text" name="text" rows="2" maxlength="1000" placeholder="الملاحظة أو وصف النقص" required data-need="اكتب الملاحظة أو وصف النقص."></textarea>
         <div class="btn-row">
           <button type="submit" name="kind" value="note" class="btn btn-ghost"><%- icon('message') %> إضافة ملاحظة</button>
           <button type="submit" name="kind" value="shortage" class="btn btn-danger-outline"><%- icon('alert') %> تسجيل نقص</button>
@@ -285,11 +285,11 @@
         <details>
           <summary class="summary-link"><%- icon('undo') %> تصحيح: إرجاع الحالة خطوة للخلف</summary>
           <form method="post" action="/documents/<%= doc.id %>/correct" class="form"
-                data-confirm="ترجع حالة الفسح من &quot;<%= doc.statusLabel %>&quot; إلى &quot;<%= statusLabels[previousStatus] %>&quot;؟" data-once>
+                data-confirm="ترجع حالة الفسح من &quot;<%= doc.statusLabel %>&quot; إلى &quot;<%= statusLabels[previousStatus] %>&quot;؟" data-confirm-danger data-once>
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
             <input type="hidden" name="expected_status" value="<%= doc.status %>">
             <label for="reason">سبب التصحيح</label>
-            <textarea class="input" id="reason" name="reason" rows="2" maxlength="1000" required></textarea>
+            <textarea class="input" id="reason" name="reason" rows="2" maxlength="1000" required data-need="اكتب سبب التصحيح."></textarea>
             <div class="form-actions">
               <button type="submit" class="btn btn-danger-outline">تصحيح الحالة</button>
               <button type="button" class="btn btn-ghost" data-cancel>إلغاء</button>

@@ -37,7 +37,7 @@
     <label>من <input class="input" type="date" name="from" value="<%= p.fromDay %>" dir="ltr" required></label>
     <label>إلى <input class="input" type="date" name="to" value="<%= p.toDay %>" dir="ltr" required></label>
     <% if (r.branch) { %><input type="hidden" name="branch" value="<%= r.branch %>"><% } %>
-    <button type="submit" class="btn btn-ghost">تطبيق</button>
+    <button type="submit" class="btn btn-ghost">عرض</button>
   </form>
   <% if (branchNames.length > 1) { %>
     <nav class="chips" aria-label="الفرع">
@@ -60,9 +60,9 @@
 <section class="card">
   <div class="card-title"><span class="card-icon"><%- icon('chart') %></span><h2>الأرقام</h2></div>
   <div class="rep-stages">
-    <div class="rep-stage"><span class="rep-stage-label">وصل المستودع</span><span class="rep-stage-value"><%= s.received %></span></div>
-    <div class="rep-stage"><span class="rep-stage-label">انتهى تجهيزه</span><span class="rep-stage-value"><%= s.prepared %></span></div>
-    <div class="rep-stage"><span class="rep-stage-label">انسلّم للموصل</span><span class="rep-stage-value"><%= s.handed %></span></div>
+    <div class="rep-stage"><span class="rep-stage-label">وصل للمستودع</span><span class="rep-stage-value"><%= s.received %></span></div>
+    <div class="rep-stage"><span class="rep-stage-label">تم التجهيز</span><span class="rep-stage-value"><%= s.prepared %></span></div>
+    <div class="rep-stage"><span class="rep-stage-label">سُلّم للموصل</span><span class="rep-stage-value"><%= s.handed %></span></div>
   </div>
 
   <h3 class="rep-sub"><%- icon('clock') %> الأوقات (متوسط)</h3>
@@ -84,7 +84,7 @@
       <% r.series.forEach(function (x, i) { %>
         <div class="bar-col" tabindex="0">
           <div class="bar bh-<%= maxDay && x.received ? Math.max(1, Math.round(x.received / maxDay * 20)) : 0 %>"></div>
-          <span class="bar-tip"><strong><%= bucketLabel(x.key) %></strong> وصل <%= x.received %> · تجهّز <%= x.prepared %> · انسلّم <%= x.handed %></span>
+          <span class="bar-tip"><strong><%= bucketLabel(x.key) %></strong> وصل للمستودع <%= x.received %> · تم التجهيز <%= x.prepared %> · سُلّم للموصل <%= x.handed %></span>
           <span class="bar-label"><%= i % labelEvery === 0 ? bucketLabel(x.key) : '' %></span>
         </div>
       <% }) %>
@@ -94,7 +94,7 @@
     <summary class="summary-link"><%- icon('eye') %> عرض الأرقام <%= r.byMonth ? 'لكل شهر' : 'لكل يوم' %></summary>
     <div class="branch-scroll">
       <table class="branch-table">
-        <thead><tr><th><%= r.byMonth ? 'الشهر' : 'اليوم' %></th><th>وصل</th><th>تجهّز</th><th>انسلّم</th></tr></thead>
+        <thead><tr><th><%= r.byMonth ? 'الشهر' : 'اليوم' %></th><th>وصل للمستودع</th><th>تم التجهيز</th><th>سُلّم للموصل</th></tr></thead>
         <tbody>
           <% r.series.forEach(function (x) { %><tr><td dir="ltr" class="td-start"><%= x.key %></td><td><%= x.received %></td><td><%= x.prepared %></td><td><%= x.handed %></td></tr><% }) %>
         </tbody>
@@ -110,7 +110,7 @@
   <div class="card-title"><span class="card-icon tone-gold"><%- icon('warehouse') %></span><h2>حسب الفرع</h2></div>
   <div class="branch-scroll">
     <table class="branch-table">
-      <thead><tr><th>الفرع</th><th class="num">وصل</th><th class="num">تجهّز</th><th class="num">انسلّم</th><th class="num">متوسط التجهيز</th><th class="num">متوسط المدة كاملة</th><th class="num">نواقص</th></tr></thead>
+      <thead><tr><th>الفرع</th><th class="num">وصل للمستودع</th><th class="num">تم التجهيز</th><th class="num">سُلّم للموصل</th><th class="num">متوسط التجهيز</th><th class="num">متوسط المدة كاملة</th><th class="num">نواقص</th></tr></thead>
       <tbody>
         <% r.branches.forEach(function (b) { %>
           <tr>
@@ -129,7 +129,7 @@
 <div class="rep-grid">
   <section class="card">
     <div class="card-title"><span class="card-icon tone-preparing"><%- icon('package') %></span><h2>الموظفون (مين جهّز)</h2></div>
-    <% if (!r.workers.length) { %><p class="card-sub card-sub-end">ما انتهى تجهيز أي فسح في هذي الفترة.</p><% } else { %>
+    <% if (!r.workers.length) { %><p class="card-sub card-sub-end">ما فيه فسوحات تم تجهيزها في هذي الفترة.</p><% } else { %>
       <table class="rep-table">
         <thead><tr><th>الموظف</th><th class="num">فسوحات</th><th class="num">أصناف</th><th class="num">قطع</th><th class="num">متوسط وقته</th></tr></thead>
         <tbody>
@@ -147,7 +147,7 @@
 
   <section class="card">
     <div class="card-title"><span class="card-icon tone-handed"><%- icon('truck') %></span><h2>الموصلون (مين استلم)</h2></div>
-    <% if (!r.couriers.length) { %><p class="card-sub card-sub-end">ما انسلّم أي فسح في هذي الفترة.</p><% } else { %>
+    <% if (!r.couriers.length) { %><p class="card-sub card-sub-end">ما فيه فسوحات سُلّمت للموصل في هذي الفترة.</p><% } else { %>
       <table class="rep-table">
         <thead><tr><th>الموصل</th><th class="num">استلم</th></tr></thead>
         <tbody>

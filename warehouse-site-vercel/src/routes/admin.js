@@ -444,7 +444,7 @@ function adminRouter({ config, db, engine = null }) {
 
   router.get('/integration', async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.render('integration', { title: 'الربط مع البرنامج', info: await integration.getInfo(db), newKey: null, siteUrl: siteUrl(req) });
+    res.render('integration', { title: 'الربط مع برنامج الواتساب', info: await integration.getInfo(db), newKey: null, siteUrl: siteUrl(req) });
   });
 
   // إنشاء مفتاح جديد: يظهر مرة واحدة فقط، والمفتاح السابق يتوقف فوراً
@@ -452,7 +452,7 @@ function adminRouter({ config, db, engine = null }) {
     const newKey = await integration.rotateKey(db, req.user.id);
     await audit(db, { userId: req.user.id, action: 'integration_key_rotated', ip: req.ip });
     res.set('Cache-Control', 'no-store');
-    res.render('integration', { title: 'الربط مع البرنامج', info: await integration.getInfo(db), newKey, siteUrl: siteUrl(req) });
+    res.render('integration', { title: 'الربط مع برنامج الواتساب', info: await integration.getInfo(db), newKey, siteUrl: siteUrl(req) });
   });
 
   return router;

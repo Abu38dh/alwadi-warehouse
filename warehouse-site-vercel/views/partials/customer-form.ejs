@@ -1,5 +1,5 @@
 <%# تصحيح العميل (الإدارة) — يحتاج: doc، compact %>
-<form method="post" action="/documents/<%= doc.id %>/customer" class="form form-tight customer-form<%= compact ? ' customer-form-inline' : '' %>" data-once data-confirm="رسائل حالة الطلب الجاية بتروح لقروب هذا العميل. متأكد من الرقم؟">
+<form method="post" action="/documents/<%= doc.id %>/customer" class="form form-tight customer-form<%= compact ? ' customer-form-inline' : '' %>" data-once data-confirm="رسائل حالة الفسح الجاية بتروح لقروب هذا العميل. متأكد من الرقم؟">
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
   <div>
     <label for="cust-num-<%= compact ? 'a' : 'b' %>">رقم العميل</label>

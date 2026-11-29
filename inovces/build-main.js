@@ -33,14 +33,19 @@ function launcherSource() {
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 class Launcher {
+  [DllImport("kernel32.dll")]
+  static extern uint SetThreadExecutionState(uint flags);
   [STAThread]
   static int Main() {
     bool created;
     var mutex = new Mutex(true, "Local\\\\AlwadyWhatsAppMain", out created);
     if (!created) return 0;
+    // الجهاز ما ينام طول ما البرنامج شغّال (حتى لو أحد غيّر إعدادات الطاقة). الشاشة عادي تطفى
+    SetThreadExecutionState(0x80000000u | 0x00000001u);
     string dir = AppDomain.CurrentDomain.BaseDirectory;
     string node = Path.Combine(dir, "node.exe");
     string envFile = Path.Combine(dir, "main.env");
@@ -198,7 +203,14 @@ if (-not (Get-Printer -Name 'WhatsApp Sender' -ErrorAction SilentlyContinue)) {
   } catch { Say ([string]$_.Exception.Message) } finally { Pop-Location; $ErrorActionPreference = 'Stop' }
 } else { Say 'طابعة WhatsApp Sender موجودة.' }
 
-# 7) التشغيل
+# 7) الجهاز ما ينام وهو على الكهرباء (لو نام يوقف الإرسال). الشاشة عادي تطفى
+$ErrorActionPreference = 'Continue'
+try {
+  & powercfg.exe /change standby-timeout-ac 0 2>&1 | Out-Null
+  & powercfg.exe /change hibernate-timeout-ac 0 2>&1 | Out-Null
+} catch {} finally { $ErrorActionPreference = 'Stop' }
+
+# 8) التشغيل
 Start-Process -FilePath $launcher -WorkingDirectory $target
 Start-Sleep -Seconds 3
 Say 'تم التثبيت.'

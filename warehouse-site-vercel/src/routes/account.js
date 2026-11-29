@@ -15,19 +15,19 @@ function accountRouter({ config, db }) {
   });
 
   router.post('/password', async (req, res) => {
-    const fail = (message) => { auth.flash(req, 'danger', message); res.redirect('/account'); };
+    const fail = (message, field) => { auth.flash(req, 'danger', message, field); res.redirect('/account'); };
     const row = await db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user.id);
     if (!await auth.bcrypt.compare(String(req.body.current_password || ''), row.password_hash)) {
       await audit(db, { userId: req.user.id, action: 'password_change_failed', ip: req.ip });
-      return fail('كلمة المرور الحالية غير صحيحة.');
+      return fail('كلمة المرور الحالية غير صحيحة.', 'current_password');
     }
     const password = String(req.body.password || '');
-    if (password !== String(req.body.password2 || '')) return fail('كلمتا المرور الجديدتان غير متطابقتين.');
+    if (password !== String(req.body.password2 || '')) return fail('كلمتا المرور الجديدتان غير متطابقتين.', 'password2');
     try {
       await people.setPassword(db, config, { id: req.user.id, password });
     } catch (err) {
       if (!(err instanceof people.PeopleError)) throw err;
-      return fail(err.message);
+      return fail(err.message, 'password');
     }
     // أي جهاز ثاني داخل بنفس الحساب يطلع؛ هذا الجهاز يبقى
     await auth.destroyUserSessions(db, req.user.id, req.sessionID);

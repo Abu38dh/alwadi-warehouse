@@ -72,6 +72,16 @@ function documentsRouter({ config, db }) {
     return docs.canView(req.user, doc) ? doc : null;
   }
 
+  /** الخانة اللي يطلع تحتها الخطأ */
+  function fieldFor(err, req) {
+    if (err.code === 'worker_required') return 'worker_name_new';
+    if (err.code !== 'text_required') return undefined;
+    if (req.path.endsWith('/notes')) return 'note-text';
+    if (req.path.endsWith('/correct')) return 'reason';
+    const m = req.path.match(/\/shortages\/(\d+)\/close$/);
+    return m ? `resolution-${m[1]}` : undefined;
+  }
+
   /** تنفيذ إجراء على مستند ثم الرجوع لصفحته برسالة نجاح أو سبب الرفض */
   function action(handler) {
     return async (req, res, next) => {
@@ -82,7 +92,7 @@ function documentsRouter({ config, db }) {
         if (message) flash(req, 'success', message);
       } catch (err) {
         if (!(err instanceof workflow.WorkflowError)) throw err;
-        flash(req, err.code === 'status_changed' ? 'warn' : 'danger', err.message);
+        flash(req, err.code === 'status_changed' ? 'warn' : 'danger', err.message, fieldFor(err, req));
       }
       // بعد الإجراء قد لا يبقى المستند ظاهراً لهذا المستخدم (مثلاً سُلّم للموصل)
       const after = await docs.getDocument(db, doc.id);

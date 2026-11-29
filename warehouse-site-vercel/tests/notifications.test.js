@@ -36,7 +36,7 @@ async function world({ docs = 2, withoutCustomer = false } = {}) {
   return { site, admin, store, key, api, rows, start, finish, hand };
 }
 
-test('الافتراضي: رسالتين للعميل فقط ("قيد التجهيز" و"تم الشحن")، بدون أي اسم موظف أو موصل', async () => {
+test('الافتراضي: رسالتين للعميل فقط ("قيد التجهيز" و"تم الشحن")، واسم الموصل بس في رسالة الشحن', async () => {
   const w = await world({ docs: 1 });
   try {
     assert.equal(w.rows().length, 0, 'وصول الفسح ما يرسل شيء افتراضياً');
@@ -48,9 +48,9 @@ test('الافتراضي: رسالتين للعميل فقط ("قيد التجه
     assert.deepEqual(r.map(n => n.event_type), ['preparing', 'handed_to_courier']);
     assert.ok(r.every(n => n.target === 'customer_group' && n.customer_number === '4001'));
     assert.equal(r[0].text, 'السلام عليكم، طلبكم قيد التجهيز في المستودع.');
-    assert.equal(r[1].text, 'السلام عليكم، تم شحن طلبكم. شكراً لتعاملكم معنا.');
+    assert.equal(r[1].text, 'السلام عليكم، تم شحن طلبكم مع الموصل سالم. شكراً لتعاملكم معنا.');
     for (const n of r) {
-      assert.doesNotMatch(n.text, /محمد|سالم|جوال المستودع|مدير التجربة/, 'ما فيه أسماء');
+      assert.doesNotMatch(n.text, /محمد|جوال المستودع|مدير التجربة/, 'اسم الموظف ما يطلع للعميل');
     }
     // الأولى انلغت لأن الثانية أحدث (ما انسحبت للحين)
     assert.equal(r[0].state, 'skipped');
@@ -148,7 +148,7 @@ test('صفحة رسائل العملاء: تشغيل/إيقاف كل رسالة 
   const w = await world({ docs: 2 });
   try {
     let page = await w.admin.html('/admin/whatsapp/messages');
-    assert.match(page, /رسائل حالة الطلب/);
+    assert.match(page, /رسائل حالة الفسح/);
     assert.match(page, /name="enabled_preparing" value="1" checked/);
     assert.doesNotMatch(page, /name="enabled_received" value="1" checked/);
     assert.match(page, /برنامج الواتساب على جهاز الشركة ما يرد/);
@@ -235,4 +235,14 @@ test('فحص الأسماء: كلمات كاملة فقط', () => {
   assert.equal(notifications.findName('مع محمد أحمد', ['محمد أحمد']), 'محمد أحمد');
   assert.equal(notifications.findName('مع محمد', ['محمد أحمد']), null);
   assert.equal(notifications.render('طلبكم رقم {رقم_المستند} ، شكراً', {}), 'طلبكم، شكراً');
+});
+
+test('خانة {اسم_الموصل}: تتعبّى وقت الشحن بس، ولو ما فيه موصل تنشال معها "مع الموصل"', () => {
+  const { render, validateTemplate } = notifications;
+  const t = 'تم شحن طلبكم رقم {رقم_الفاتورة} مع الموصل {اسم_الموصل}.';
+  assert.equal(render(t, { sales_order_no: '55', courier_name: 'سالم' }), 'تم شحن طلبكم رقم 55 مع الموصل سالم.');
+  assert.equal(render(t, { sales_order_no: '55' }), 'تم شحن طلبكم رقم 55.');
+  assert.equal(validateTemplate(t, ['سالم'], 'handed_to_courier'), t, 'الاسم من الخانة مو مكتوب');
+  assert.throws(() => validateTemplate('طلبكم {اسم_الموصل}', [], 'preparing'), /بس في رسالة الشحن/);
+  assert.throws(() => validateTemplate('شحنه سالم', ['سالم'], 'handed_to_courier'), /سالم/);
 });

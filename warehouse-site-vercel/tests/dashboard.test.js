@@ -50,13 +50,13 @@ test('الأسماء واضحة: "فسح #1" مع الحالة والمدة في
     assert.doesNotMatch(list, /فسح رقم 1/, "الرقم الداخلي بعلامة # بس");
     assert.match(list, /class="tl-row"/, 'كل فسح في سطره ومعه مراحله');
     assert.doesNotMatch(list, /لم يبدأ تجهيزها|تحديث تلقائي|id="live-status"/, 'بدون شرح زايد ولا شارة التحديث');
-    assert.match(list, /tl-done[\s\S]*?وصل[\s\S]*?tl-next[\s\S]*?بدأ التجهيز/, 'وصل (تم) ثم بدأ التجهيز (الخطوة الجاية)');
+    assert.match(list, /tl-done[\s\S]*?وصل للمستودع[\s\S]*?tl-next[\s\S]*?قيد التجهيز/, 'وصل للمستودع (تم) ثم قيد التجهيز (الخطوة الجاية)');
 
     let page = await w.admin.html('/documents/1');
     assert.match(page, /وين وصل الفسح؟/);
     assert.match(page, /step-done[\s\S]*وصل للمستودع/);
-    assert.match(page, /step-next[\s\S]*بدأ التجهيز[\s\S]*الخطوة التالية/);
-    assert.match(page, /مين يجهّز هذا الطلب؟/);
+    assert.match(page, /step-next[\s\S]*قيد التجهيز[\s\S]*الخطوة التالية/);
+    assert.match(page, /مين يجهّز هذا الفسح؟/);
 
     await w.store.post('/documents/1/advance', { expected_status: 'received', worker_name_new: 'محمد' }, '/documents/1');
     page = await w.admin.html('/documents/1');

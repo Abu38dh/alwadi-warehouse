@@ -33,7 +33,7 @@
     { key: 'couriers', href: '/admin/couriers', label: 'الموظفون والموصلون', icon: 'users' },
     { key: 'users', href: '/admin/users', label: 'حسابات الدخول', icon: 'lock' },
     { key: 'branches', href: '/admin/branches', label: 'أجهزة المحاسبين', icon: 'warehouse' },
-    { key: 'integration', href: '/admin/integration', label: 'الربط مع البرنامج', icon: 'link' }
+    { key: 'integration', href: '/admin/integration', label: 'الربط مع برنامج الواتساب', icon: 'link' }
   ].filter(function (item) { return !(engineEnabled && (item.key === 'integration' || item.key === 'messages')); }) : [];
   function navLink(item, cls) {
     var active = item.key === current;
@@ -90,5 +90,5 @@
     <main class="page<%= locals.wide ? ' page-wide' : '' %>">
 <% } %>
 <% if (flash) { %>
-  <div class="alert alert-<%= flash.type %> flash" role="status"><%- icon(flash.type === 'success' ? 'checkCircle' : (flash.type === 'danger' ? 'alert' : 'info')) %><span><%= flash.text %></span></div>
+  <div class="alert alert-<%= flash.type %> flash" role="status"<% if (flash.field) { %> data-field="<%= flash.field %>"<% } %>><%- icon(flash.type === 'success' ? 'checkCircle' : (flash.type === 'danger' ? 'alert' : 'info')) %><span><%= flash.text %></span></div>
 <% } %>

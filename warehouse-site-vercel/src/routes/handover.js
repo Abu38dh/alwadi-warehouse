@@ -44,13 +44,13 @@ function handoverRouter({ config, db }) {
     for (const id of cleanIds(asArray(req.body.doc_ids))) if (docs.inUserBranch(req.user, await docs.getDocument(db, id))) ids.push(id);
     // عند الخطأ: يرجع لصفحة الفسح (أو لقائمة الجاهزة لو أكثر من فسح)
     const back = ids.length === 1 ? `/documents/${ids[0]}` : '/documents?status=prepared';
-    if (req.uploadError) { flash(req, 'danger', req.uploadError); return res.redirect(back); }
+    if (req.uploadError) { flash(req, 'danger', req.uploadError, 'receipt'); return res.redirect(back); }
     let receipts;
     try {
       receipts = await attachments.storeFiles(db, config, req.files);
     } catch (err) {
       if (!(err instanceof attachments.AttachmentError)) throw err;
-      flash(req, 'danger', err.message);
+      flash(req, 'danger', err.message, 'receipt');
       return res.redirect(back);
     }
     try {
@@ -65,7 +65,7 @@ function handoverRouter({ config, db }) {
       res.redirect('/documents?status=prepared');
     } catch (err) {
       if (!(err instanceof workflow.WorkflowError)) throw err;
-      flash(req, 'danger', err.message);
+      flash(req, 'danger', err.message, /^courier_/.test(err.code) ? 'courier_name' : undefined);
       res.redirect(ids.length ? back : '/documents?status=prepared');
     }
   });

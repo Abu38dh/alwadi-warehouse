@@ -41,8 +41,17 @@ async function loadState(db) {
 // ---------- الأوامر ----------
 
 async function enqueue(db, { method, path, body, userId }) {
+  const m = String(method).toUpperCase();
+  const p = String(path).slice(0, 2000);
+  const b = body === undefined ? null : JSON.stringify(body);
+  // نفس الأمر (مثلاً "إعادة الإرسال" انضغط مرتين) وهو للحين ما انتهى: ننتظر نفسه بدل أمر ثاني (عشان ما ينرسل المستند مرتين)
+  if (m !== 'GET') {
+    const same = await db.prepare("SELECT id FROM engine_commands WHERE method = ? AND path = ? AND body_json IS ? AND status IN ('pending', 'taken') AND created_at > ? ORDER BY id DESC LIMIT 1")
+      .get(m, p, b, new Date(Date.now() - 10 * 60 * 1000).toISOString());
+    if (same) return Number(same.id);
+  }
   const info = await db.prepare('INSERT INTO engine_commands (method, path, body_json, status, user_id, created_at) VALUES (?, ?, ?, \'pending\', ?, ?)')
-    .run(String(method).toUpperCase(), String(path).slice(0, 2000), body === undefined ? null : JSON.stringify(body), userId || null, new Date().toISOString());
+    .run(m, p, b, userId || null, new Date().toISOString());
   return Number(info.lastInsertRowid);
 }
 

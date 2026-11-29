@@ -4,7 +4,7 @@
   <div class="card-title"><span class="card-icon"><%- icon('message') %></span><h2><%= locals.formTitle || 'نصوص الرسائل' %></h2></div>
   <% if (error) { %><div class="alert alert-danger" role="alert"><%- icon('alert') %><span><%= error %></span></div><% } %>
   <% if (locals.formIntro) { %><p class="card-sub"><%- formIntro %></p><% } %>
-  <p class="card-sub">تقدر تكتب: <code class="ph">{رقم_الفاتورة}</code> <code class="ph">{اسم_العميل}</code> <code class="ph">{التاريخ}</code></p>
+  <p class="card-sub">تقدر تكتب: <code class="ph">{رقم_الفاتورة}</code> <code class="ph">{اسم_العميل}</code> <code class="ph">{التاريخ}</code> <code class="ph">{اسم_الموصل}</code></p>
 
   <% events.forEach(function (ev) { var e = config.events[ev]; %>
     <div class="msg-event<%= e.enabled ? ' is-on' : '' %>">

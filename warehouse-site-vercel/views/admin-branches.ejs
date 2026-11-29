@@ -93,7 +93,7 @@
                 </select>
                 <button type="submit" class="btn btn-ghost">نقل للفرع</button>
               </form>
-              <form method="post" action="/admin/branches/<%= d.id %>/active" data-once<% if (d.state !== 'off') { %> data-confirm="إيقاف جهاز <%= d.name %>؟ ما يقدر يرسل شيء لين تشغّله."<% } %>>
+              <form method="post" action="/admin/branches/<%= d.id %>/active" data-once<% if (d.state !== 'off') { %> data-confirm="متأكد من إيقاف جهاز <%= d.name %>؟" data-confirm-danger<% } %>>
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                 <input type="hidden" name="active" value="<%= d.state === 'off' ? '1' : '' %>">
                 <% if (d.state === 'off') { %>
@@ -106,7 +106,7 @@
           <% }) %>
 
           <% if (known) { %>
-            <form method="post" action="/admin/branches/rotate" data-once data-confirm="ملف فرع <%= b %> القديم يوقف وما يركّب أجهزة جديدة (الأجهزة المركّبة تكمل عادي). متأكد؟">
+            <form method="post" action="/admin/branches/rotate" data-once data-confirm="متأكد من إيقاف ملف الطابعة القديم لفرع <%= b %>؟" data-confirm-danger>
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">
               <input type="hidden" name="branch" value="<%= b %>">
               <button type="submit" class="btn btn-danger-outline">إيقاف ملف الطابعة القديم</button>

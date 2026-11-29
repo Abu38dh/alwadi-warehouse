@@ -126,3 +126,28 @@ test('تشغيل نسخة ثانية على نفس الأنبوب لا يسرق 
   assert.ok(a);
   assert.equal(b, null);
 });
+
+test('استقبال الطباعة لو وقف بعد ما اشتغل يرجع لحاله', async () => {
+  const { EventEmitter } = require('events');
+  const made = [];
+  class FakeWorker extends EventEmitter {
+    constructor() { super(); made.push(this); setImmediate(() => this.emit('message', { type: 'started' })); }
+    terminate() { this.emit('exit', 0); }
+  }
+  const logs = [];
+  const log = { log: (t) => logs.push(t), warn: (t) => logs.push(t), error: (t) => logs.push(t) };
+  const server = await startPrintCaptureInWorker({ targetDir: os.tmpdir(), log, restartDelaysMs: [20, 40], WorkerImpl: FakeWorker });
+  assert.ok(server);
+  assert.equal(made.length, 1);
+  // الخيط طاح بخطأ
+  made[0].emit('error', new Error('boom'));
+  await new Promise(r => setTimeout(r, 120));
+  assert.equal(made.length, 2, 'رجع اشتغل');
+  assert.ok(logs.some(t => /توقف استقبال الطباعة \(boom\)/.test(t)));
+  assert.ok(logs.some(t => /رجع استقبال الطباعة يشتغل/.test(t)));
+  assert.equal(server.running(), true);
+  // الإغلاق المقصود ما يرجّعه
+  server.close();
+  await new Promise(r => setTimeout(r, 120));
+  assert.equal(made.length, 2);
+});

@@ -10,9 +10,9 @@
 %>
 
 <% if (!settings) { %>
-  <section class="card"><p><%- icon('alert') %> نظام الإرسال ما يرد الحين، فالإعدادات ما تقدر تنعرض. حدّث الصفحة بعد ثواني.</p></section>
+  <section class="card"><p><%- icon('alert') %> برنامج الواتساب ما يرد الحين، فالإعدادات ما تقدر تنعرض. حدّث الصفحة بعد ثواني.</p></section>
 <% } else { %>
-<form method="post" action="/admin/whatsapp/settings" class="form" data-once>
+<form method="post" action="/admin/whatsapp/settings" class="form" data-once data-confirm="متأكد من حفظ الإعدادات؟" data-confirm-if data-confirm-danger>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
   <input type="hidden" name="back" value="/admin/whatsapp/settings">
 
@@ -22,7 +22,7 @@
         <div class="card-title"><span class="card-icon"><%- icon('file') %></span><h2>وش ينرسل</h2></div>
         <% docTypes.forEach(function (t) { %>
           <label class="check">
-            <input type="checkbox" name="send_<%= t.id %>" value="1"<%= settings.sendDocTypes && settings.sendDocTypes[t.id] ? ' checked' : '' %>>
+            <input type="checkbox" name="send_<%= t.id %>" value="1"<%= settings.sendDocTypes && settings.sendDocTypes[t.id] ? ' checked' : '' %> data-confirm-trigger>
             <span>إرسال <%= t.label %><%= t.id === 'clearance' ? ' (لقروب المستودع)' : '' %></span>
           </label>
         <% }) %>
@@ -48,7 +48,7 @@
         <label for="delay">المهلة بين كل مستند والثاني (ثواني)</label>
         <input class="input" id="delay" name="delay_seconds" type="number" min="1" max="120" step="1" value="<%= Math.round((settings.delayMs || 5000) / 1000) %>" dir="ltr">
         <label for="test-phone">رقم التجربة (اختياري)</label>
-        <input class="input" id="test-phone" name="test_phone" value="<%= settings.testPhone || '' %>" inputmode="tel" dir="ltr" placeholder="مثال: 0500000000" maxlength="20">
+        <input class="input" id="test-phone" name="test_phone" value="<%= settings.testPhone || '' %>" inputmode="tel" dir="ltr" placeholder="مثال: 0500000000" maxlength="20" data-confirm-trigger>
         <p class="card-sub<%= settings.testPhone ? ' text-warn' : '' %>"><%= settings.testPhone ? 'وضع التجربة شغال: كل المستندات تروح لهذا الرقم بس، وما يوصل شي للعملاء.' : 'اتركه فاضي.' %></p>
       </section>
     </div>

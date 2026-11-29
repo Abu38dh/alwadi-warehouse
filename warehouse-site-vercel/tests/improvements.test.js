@@ -59,7 +59,7 @@ test('مسؤول المستودع: البحث يقول له إن الفسح ان
     await w.store.post('/handover', { doc_ids: id, courier_name: 'ناصر' }, `/documents/${id}`);
 
     const res = await w.store.html('/documents?q=4242');
-    assert.match(res, /انسلّمت للموصل \(1\)/);
+    assert.match(res, /سُلّم للموصل \(1\)/);
     assert.match(res, /للموصل ناصر/);
     assert.match(res, /جهّزه سالم/);
     assert.match(res, /ما لقيت شيء مفتوح/);
@@ -67,7 +67,7 @@ test('مسؤول المستودع: البحث يقول له إن الفسح ان
     // الإدارة تلقاه عادي في النتائج
     const adminRes = await w.admin.html('/documents?q=4242');
     assert.match(adminRes, new RegExp(`href="/documents/${id}"`));
-    assert.doesNotMatch(adminRes, /انسلّمت للموصل \(/);
+    assert.doesNotMatch(adminRes, /سُلّم للموصل \(/);
   } finally { await w.site.close(); }
 });
 
@@ -103,7 +103,7 @@ test('مقارنة النسخ: النسخة المعدّلة جنب القديم
     const second = await w.send(v2, { doc_no: '55501' });
     assert.equal(second.json.id, id, 'نفس الفسح');
     const page = await w.store.html(`/documents/${id}`);
-    assert.match(page, /وش تغيّر؟/);
+    assert.match(page, /alert-info[\s\S]*قارن النسخ/);
     const cmp = await w.store.html(`/documents/${id}/compare`);
     assert.match(cmp, /data-src="\/documents\/\d+\/pdf-data\?v=1"/);
     assert.match(cmp, /data-src="\/documents\/\d+\/pdf-data\?v=2"/);

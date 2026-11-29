@@ -24,7 +24,8 @@
     confirmDialog.addEventListener('click', function (e) { if (e.target === confirmDialog) confirmDialog.close('no'); });
     return confirmDialog;
   }
-  function askConfirm(message, onYes) {
+  // danger = إجراء خطير: التركيز يبدأ على "إلغاء" عشان ضغطة Enter بالغلط ما تنفّذه
+  function askConfirm(message, onYes, danger) {
     var dlg = getConfirmDialog();
     if (typeof dlg.showModal !== 'function') { if (window.confirm(message)) onYes(); return; }
     dlg.querySelector('.site-confirm-text').textContent = message;
@@ -34,22 +35,132 @@
       if (dlg.returnValue === 'yes') onYes();
     });
     dlg.showModal();
-    dlg.querySelector('button[value="yes"]').focus();
+    dlg.querySelector(danger ? 'button[value="no"]' : 'button[value="yes"]').focus();
   }
+
+  // data-confirm-if: التأكيد يطلع بس لو خانة عليها data-confirm-trigger صارت خطرة
+  // (مربع كان محدد وانشال، أو خانة نص فيها كتابة)
+  function confirmNeeded(form) {
+    if (!form.hasAttribute('data-confirm-if')) return true;
+    var triggers = form.querySelectorAll('[data-confirm-trigger]');
+    for (var i = 0; i < triggers.length; i++) {
+      var el = triggers[i];
+      if (el.type === 'checkbox') { if (el.defaultChecked && !el.checked) return true; }
+      else if (String(el.value || '').trim()) return true;
+    }
+    return false;
+  }
+
+  // ---------- الخطأ يطلع تحت الخانة نفسها (مو فوق الصفحة) ----------
+  var ALERT_SVG = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>';
+  function errorAnchor(el) { return (el.closest && el.closest('.receipt-pick')) || el; }
+  function errorBox(text) {
+    var p = document.createElement('p');
+    p.className = 'field-error';
+    p.setAttribute('role', 'alert');
+    p.innerHTML = ALERT_SVG;
+    var span = document.createElement('span');
+    span.textContent = text;
+    p.appendChild(span);
+    return p;
+  }
+  function clearFieldError(el) {
+    var a = errorAnchor(el);
+    var next = a.nextElementSibling;
+    if (next && next.classList.contains('field-error')) next.parentNode.removeChild(next);
+    a.classList.remove('is-invalid');
+  }
+  function showFieldError(el, text, focus) {
+    clearFieldError(el);
+    var a = errorAnchor(el);
+    var box = errorBox(text);
+    a.parentNode.insertBefore(box, a.nextSibling);
+    a.classList.add('is-invalid');
+    if (focus) {
+      try { el.focus({ preventScroll: true }); } catch (_) {}
+      box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  }
+  function isMissing(el) {
+    if (el.type === 'file') return !el.files || !el.files.length;
+    if (String(el.value || '').trim()) return false;
+    var group = el.getAttribute('data-pairs-with');
+    return !(group && el.form && el.form.querySelector('input[type="radio"][name="' + group + '"]:checked'));
+  }
+  /** الخانات المطلوبة (data-need): لو فيه ناقص يطلع خطأه تحته ويرجع false */
+  function checkNeeded(form) {
+    var list = form.querySelectorAll('[data-need]');
+    var ok = true;
+    for (var i = 0; i < list.length; i++) {
+      if (!isMissing(list[i])) continue;
+      showFieldError(list[i], list[i].getAttribute('data-need'), ok);
+      ok = false;
+    }
+    return ok;
+  }
+  // الخانات الإجبارية (required): بدل فقاعة المتصفح
+  document.addEventListener('invalid', function (event) {
+    var el = event.target;
+    event.preventDefault();
+    var first = el.form ? el.form.querySelector(':invalid') === el : true;
+    var text = el.getAttribute('data-need') || (el.validity && el.validity.valueMissing ? 'هذي الخانة مطلوبة.' : el.validationMessage);
+    showFieldError(el, text, first);
+  }, true);
+  // أول ما يكتب أو يختار: الخطأ يروح
+  function clearOnEdit(event) {
+    var el = event.target;
+    if (!el || !el.classList) return;
+    if (errorAnchor(el).classList.contains('is-invalid')) clearFieldError(el);
+    if (el.type === 'radio' && el.form) {
+      var text = el.form.querySelector('[data-pairs-with="' + el.name + '"]');
+      if (text) clearFieldError(text);
+    }
+  }
+  document.addEventListener('input', clearOnEdit);
+  document.addEventListener('change', clearOnEdit);
+
+  // خطأ رجع من السيرفر: ينحط تحت خانته، أو فوق زر النموذج اللي انرسل
+  function rememberForm(form) {
+    try {
+      var forms = Array.prototype.slice.call(document.forms);
+      sessionStorage.setItem('wh-last-form', JSON.stringify({ path: location.pathname, i: forms.indexOf(form), action: form.getAttribute('action') || '' }));
+    } catch (_) {}
+  }
+  (function placeServerError() {
+    var last = null;
+    try { last = JSON.parse(sessionStorage.getItem('wh-last-form') || 'null'); sessionStorage.removeItem('wh-last-form'); } catch (_) {}
+    var flash = document.querySelector('.flash[data-field], .flash.alert-danger');
+    if (!flash) return;
+    var text = flash.textContent.trim();
+    var field = flash.getAttribute('data-field');
+    var el = field ? document.getElementById(field) : null;
+    if (el) { showFieldError(el, text, true); flash.parentNode.removeChild(flash); return; }
+    if (!last || last.path !== location.pathname) return;
+    var form = document.forms[last.i];
+    if (!form || (form.getAttribute('action') || '') !== last.action) return;
+    var btn = form.querySelector('[type="submit"]');
+    if (!btn) return;
+    var box = errorBox(text);
+    btn.parentNode.insertBefore(box, btn);
+    flash.parentNode.removeChild(flash);
+    box.scrollIntoView({ block: 'center' });
+  })();
 
   document.addEventListener('submit', function (event) {
     var form = event.target;
     if (!form || !form.getAttribute) return;
     // نموذج نافذة التأكيد نفسها: المتصفح يقفلها
     if (form.getAttribute('method') === 'dialog') return;
+    if (!form.noValidate && !checkNeeded(form)) { event.preventDefault(); return; }
+    rememberForm(form);
     var message = form.getAttribute('data-confirm');
-    if (message && form.getAttribute('data-confirmed') !== '1') {
+    if (message && form.getAttribute('data-confirmed') !== '1' && confirmNeeded(form)) {
       event.preventDefault();
       var submitter = event.submitter && event.submitter.form === form ? event.submitter : null;
       askConfirm(message, function () {
         form.setAttribute('data-confirmed', '1');
         if (form.requestSubmit) form.requestSubmit(submitter || undefined); else form.submit();
-      });
+      }, form.hasAttribute('data-confirm-danger'));
       return;
     }
     form.removeAttribute('data-confirmed');
@@ -188,7 +299,7 @@
   });
 
   // سند التسليم: صورة الجوال الكبيرة تتصغّر قبل الرفع (فيرسيل يرفض أي طلب أكبر من 4.5 ميقا)
-  var SHRINK_OVER = 1200 * 1024;
+  var SHRINK_OVER = 700 * 1024; // 5 صور مع بعض لازم تنرفع تحت حد فيرسيل
   var MAX_SIDE = 1800;
   function shrinkImage(f) {
     if (!/^image\/(jpeg|png|webp)$/.test(f.type) || f.size <= SHRINK_OVER) return Promise.resolve(f);
@@ -208,12 +319,29 @@
     }).catch(function () { return f; });
   }
 
+  // أكثر من سند: كل مرة يصوّر أو يختار، الجديد ينضاف على اللي قبله (لين 5)، وكل واحد له زر حذف
+  var MAX_RECEIPTS = 5;
+  var MAX_TOTAL = 4 * 1024 * 1024; // فيرسيل يرفض الطلب فوق 4.5 ميقا
+  var canKeep = (function () { try { return !!new DataTransfer(); } catch (_) { return false; } })();
+  function setFiles(input, list) {
+    input._kept = list;
+    if (!canKeep) return;
+    try { var dt = new DataTransfer(); list.forEach(function (f) { dt.items.add(f); }); input.files = dt.files; } catch (_) {}
+    input._list = input.files;
+  }
+  function receiptFiles(input) {
+    return canKeep && input._kept ? input._kept.slice() : Array.prototype.slice.call(input.files || []);
+  }
+
   document.addEventListener('change', function (event) {
     var input = event.target;
     if (!input || !input.hasAttribute || !input.hasAttribute('data-receipt') || input._shrinking) return;
-    var files = Array.prototype.slice.call(input.files || []);
-    var needs = files.some(function (f) { return /^image\//.test(f.type) && f.size > SHRINK_OVER; });
-    if (!needs || !window.DataTransfer || !window.createImageBitmap) return showReceipt(input);
+    // نفس القائمة اللي حطيناها (ما اختار شي جديد): لا تتكرر
+    if (canKeep && input._list && input.files === input._list) return;
+    var picked = Array.prototype.slice.call(input.files || []);
+    var files = (canKeep && input._kept ? input._kept : []).concat(picked).slice(0, MAX_RECEIPTS);
+    var needs = window.createImageBitmap && files.some(function (f) { return /^image\//.test(f.type) && f.size > SHRINK_OVER; });
+    if (!needs) { setFiles(input, files); return showReceipt(input); }
     // أثناء التصغير: زر التسليم ينتظر (عشان ما ينرفع الملف الكبير)
     input._shrinking = true;
     var buttons = input.form ? input.form.querySelectorAll('button[type="submit"]') : [];
@@ -221,7 +349,7 @@
     var label = input.parentNode.querySelector('[data-receipt-label]');
     if (label) label.textContent = 'جاري تجهيز الصورة…';
     Promise.all(files.map(shrinkImage)).then(function (list) {
-      try { var dt = new DataTransfer(); list.forEach(function (f) { dt.items.add(f); }); input.files = dt.files; } catch (_) {}
+      setFiles(input, list);
     }).then(function () {
       input._shrinking = false;
       for (var k2 = 0; k2 < buttons.length; k2++) buttons[k2].disabled = false;
@@ -229,13 +357,42 @@
     });
   });
 
+  // حذف سند من القائمة قبل التسليم
+  document.addEventListener('click', function (event) {
+    var btn = event.target.closest && event.target.closest('[data-receipt-remove]');
+    if (!btn) return;
+    event.preventDefault();
+    var form = btn.closest('form');
+    var input = form && form.querySelector('[data-receipt]');
+    if (!input) return;
+    var list = receiptFiles(input);
+    list.splice(Number(btn.getAttribute('data-receipt-remove')), 1);
+    setFiles(input, list);
+    showReceipt(input);
+  });
+
+  // قبل التسليم: الصور كلها مع بعض لازم تكون أقل من حد فيرسيل
+  document.addEventListener('submit', function (event) {
+    var input = event.target.querySelector && event.target.querySelector('[data-receipt]');
+    if (!input) return;
+    var total = receiptFiles(input).reduce(function (s, f) { return s + f.size; }, 0);
+    if (total > MAX_TOTAL) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      showFieldError(input, 'الملفات كبيرة مع بعض. احذف واحد منها.', true);
+    }
+  }, true);
+
   // بعد الاختيار يطلع عدد الملفات بدل "صوّر السند"، ومعاينة السند تحت الزر
   function showReceipt(input) {
     var label = input.parentNode.querySelector('[data-receipt-label]');
     if (!label) return;
-    var n = input.files ? input.files.length : 0;
-    label.textContent = n === 0 ? 'صوّر السند أو اختر ملف' : (n === 1 ? 'تم إرفاق السند ✓' : 'تم إرفاق ' + n + ' مرفقات ✓');
-    input.parentNode.classList.toggle('has-file', n > 0);
+    var files = receiptFiles(input);
+    var n = files.length;
+    label.textContent = n === 0 ? 'صوّر السند أو اختر ملف' : (!canKeep ? 'تم إرفاق ' + n + ' ✓' : (n >= MAX_RECEIPTS ? 'تم إرفاق ' + n + ' ✓' : '+ إضافة صورة ثانية'));
+    input.parentNode.classList.toggle('has-file', n > 0 && !canKeep);
+    input.parentNode.classList.toggle('is-full', canKeep && n >= MAX_RECEIPTS);
+    if (n > 0) clearFieldError(input);
 
     // معاينة السند قبل التسليم: الصورة نفسها، والـ PDF باسمه
     var preview = input.parentNode.parentNode.querySelector('[data-receipt-preview]');
@@ -244,7 +401,7 @@
     for (var o = 0; o < old.length; o++) URL.revokeObjectURL(old[o].src);
     preview.textContent = '';
     for (var i = 0; i < n; i++) {
-      var f = input.files[i];
+      var f = files[i];
       var item;
       if (/^image\//.test(f.type)) {
         item = document.createElement('img');
@@ -257,9 +414,23 @@
         item.textContent = 'PDF · ' + f.name;
         renderPdfPreview(f, item);
       }
+      if (canKeep) {
+        var wrap = document.createElement('div');
+        wrap.className = 'receipt-preview-item';
+        wrap.appendChild(item);
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'receipt-remove';
+        del.setAttribute('data-receipt-remove', String(i));
+        del.setAttribute('aria-label', 'حذف');
+        del.innerHTML = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg> حذف';
+        wrap.appendChild(del);
+        item = wrap;
+      }
       preview.appendChild(item);
     }
     preview.hidden = n === 0;
+    preview.classList.toggle('is-multi', n > 1);
   }
 
   // صفحات ملف الـ PDF كصور (نفس مكتبة عارض الفسوحات) — يشتغل حتى في الجوال. لو فشل يبقى اسم الملف
@@ -330,4 +501,52 @@
 
   // صفحة تنتظر برنامج الواتساب (يقرأ ملف قائمة العملاء): تتحدث لحالها لين تخلص
   if (document.querySelector('[data-refresh-soon]')) setTimeout(function () { window.location.reload(); }, 8000);
+})();
+
+/* الفلاتر (data-swap="id1 id2 ..."): الضغط يحدّث القائمة بس بدل الصفحة كاملة، والصفحة ما ترجع لفوق */
+(function () {
+  'use strict';
+  if (!window.fetch || !window.DOMParser || !window.history || !history.pushState) return;
+  function swap(url, ids, push) {
+    var parts = ids.map(function (id) { return document.getElementById(id); }).filter(Boolean);
+    parts.forEach(function (el) { el.classList.add('is-swapping'); });
+    return fetch(url, { credentials: 'same-origin', headers: { 'x-requested-with': 'fetch', accept: 'text/html' } })
+      .then(function (r) { if (!r.ok || r.redirected) throw new Error('reload'); return r.text(); })
+      .then(function (html) {
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var missing = ids.some(function (id) { return document.getElementById(id) && !doc.getElementById(id); });
+        if (missing) throw new Error('reload');
+        ids.forEach(function (id) {
+          var now = document.getElementById(id);
+          var next = doc.getElementById(id);
+          if (now && next) now.parentNode.replaceChild(document.importNode(next, true), now);
+        });
+        if (push) history.pushState({ swap: ids }, '', url);
+      })
+      .catch(function () { location.href = url; });
+  }
+  document.addEventListener('click', function (event) {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    var a = event.target.closest && event.target.closest('[data-swap] a[href]');
+    if (!a || a.target || a.hasAttribute('download') || /export|\.xlsx/.test(a.getAttribute('href'))) return;
+    var box = a.closest('[data-swap]');
+    event.preventDefault();
+    swap(a.href, box.getAttribute('data-swap').split(/\s+/).filter(Boolean), true);
+  });
+  document.addEventListener('submit', function (event) {
+    var form = event.target;
+    if (event.defaultPrevented || !form.hasAttribute || !form.hasAttribute('data-swap') || (form.method || 'get').toLowerCase() !== 'get') return;
+    event.preventDefault();
+    var params = new URLSearchParams(new FormData(form));
+    var url = (form.getAttribute('action') || location.pathname) + (params.toString() ? '?' + params.toString() : '');
+    swap(url, form.getAttribute('data-swap').split(/\s+/).filter(Boolean), true);
+  });
+  window.addEventListener('popstate', function (event) {
+    if (event.state && event.state.swap) swap(location.href, event.state.swap, false);
+  });
+  // أول صفحة: الرجوع لها بالسهم يحدّث نفس الأجزاء
+  var first = document.querySelector('[data-swap]');
+  if (first && !history.state) {
+    try { history.replaceState({ swap: first.getAttribute('data-swap').split(/\s+/).filter(Boolean) }, '', location.href); } catch (_) {}
+  }
 })();

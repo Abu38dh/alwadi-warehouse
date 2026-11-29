@@ -18,7 +18,7 @@ const WA_STATES = {
   qr_ready: { label: 'بانتظار مسح الباركود', tone: 'warn', text: 'امسح الباركود من جوال الشركة: واتساب ← الأجهزة المرتبطة ← ربط جهاز.' },
   reconnecting: { label: 'يعيد الاتصال', tone: 'warn', text: 'انقطع الاتصال لحظياً ويرجع لحاله. المستندات تنتظر وما تضيع.' },
   failed: { label: 'تعذر الاتصال', tone: 'bad', text: 'ما قدر يتصل بواتساب بعد عدة محاولات. اضغط "باركود جديد".' },
-  waiting: { label: 'يتجهز', tone: 'warn', text: 'نظام الإرسال يتجهز للاتصال بواتساب…' }
+  waiting: { label: 'يتجهز', tone: 'warn', text: 'برنامج الواتساب يتجهز للاتصال…' }
 };
 
 const SHOW = {
@@ -183,7 +183,7 @@ function whatsappRouter({ db, engine }) {
       res.send(Buffer.from(r.json.base64, 'base64'));
     } catch (err) {
       if (!(err instanceof ec.EngineDown)) throw err;
-      res.status(503).render('error', { title: 'نظام الإرسال', message: err.message });
+      res.status(503).render('error', { title: 'برنامج الواتساب', message: err.message });
     }
   });
 

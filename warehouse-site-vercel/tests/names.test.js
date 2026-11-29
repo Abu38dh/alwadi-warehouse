@@ -28,13 +28,14 @@ test('بدء التجهيز يطلب اسم الموظف: أول مرة يُكت
   const w = await world(3);
   try {
     let page = await w.store.html('/documents/1');
-    assert.match(page, /مين يجهّز هذا الطلب؟/);
+    assert.match(page, /مين يجهّز هذا الفسح؟/);
     assert.match(page, />اسم الموظف:</, 'ما فيه أسماء بعد => خانة كتابة فقط');
     assert.doesNotMatch(page, /name="worker_name" value=/);
 
     // بدون اسم: ما يبدأ
     let r = await w.start(1, {});
-    assert.match(r.html, /اختر اسم الموظف اللي يجهّز الطلب أو اكتبه/);
+    assert.match(r.html, /data-field="worker_name_new"><svg[^]*?اختر اسم الموظف اللي يجهّز الفسح أو اكتبه/, 'الخطأ مربوط بخانة الاسم (يطلع تحتها)');
+    assert.match(r.html, /id="worker_name_new"[^>]*data-need="اختر اسم الموظف/, 'والصفحة تمنع الإرسال بدون اسم قبل ما يوصل للسيرفر');
     assert.equal(w.doc(1).status, 'received');
     assert.equal(w.count('workers'), 0);
 
@@ -74,7 +75,7 @@ test('التسليم: يُكتب اسم الموصل مباشرة بدون أي 
 
     // التسليم من صفحة الفسح نفسها
     let page = await w.store.html('/documents/1');
-    assert.match(page, /مين الموصل اللي استلم الطلب؟/);
+    assert.match(page, /مين الموصل اللي استلم الفسح؟/);
     assert.match(page, />اسم الموصل:</);
     assert.doesNotMatch(page, /href="\/handover"/, 'ما فيه صفحة تسليم منفصلة في القائمة');
 

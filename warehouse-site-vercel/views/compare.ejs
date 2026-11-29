@@ -19,7 +19,7 @@
     <label>الجديدة
       <select class="input" name="b"><% versions.forEach(function (f) { %><option value="<%= f.version %>"<%= f.version === newer.version ? ' selected' : '' %>>النسخة <%= f.version %> — <%= formatRiyadh(f.created_at) %></option><% }) %></select>
     </label>
-    <button type="submit" class="btn btn-ghost">تطبيق</button>
+    <button type="submit" class="btn btn-ghost">عرض</button>
   </form>
 <% } %>
 

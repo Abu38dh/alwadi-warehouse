@@ -81,8 +81,14 @@ function authRouter({ config, db }) {
     const fail = (error, status) => res.status(status).render('login', { title: 'تسجيل الدخول', error, username });
     const lockedMessage = (ms) => `محاولات كثيرة خاطئة. الدخول مقفل مؤقتاً، حاول بعد ${Math.max(1, Math.ceil(ms / 60000))} دقيقة.`;
 
-    const locked = Math.max(await auth.lockRemainingMs(db, uKey), await auth.lockRemainingMs(db, iKey));
-    if (locked > 0) return fail(lockedMessage(locked), 429);
+    // المحاولة تنحجز قبل فحص كلمة المرور (للاسم وللعنوان): اللي بعد الحد ترجع مقفلة على طول
+    const u = await auth.reserveAttempt(db, config, uKey, config.lockAfterFails);
+    const ip = await auth.reserveAttempt(db, config, iKey, auth.IP_LOCK_AFTER_FAILS);
+    if (u.locked || ip.locked) {
+      if (!u.locked) await auth.releaseAttempt(db, uKey);
+      if (!ip.locked) await auth.releaseAttempt(db, iKey);
+      return fail(lockedMessage(Math.max(u.ms || 0, ip.ms || 0)), 429);
+    }
 
     const user = username ? await db.prepare('SELECT * FROM users WHERE username = ?').get(username) : null;
     const ok = user && user.active
@@ -90,8 +96,8 @@ function authRouter({ config, db }) {
       : await auth.dummyCompare(config, password);
 
     if (!ok) {
-      const nowLocked = await auth.recordFailure(db, config, uKey);
-      const ipLocked = await auth.recordFailure(db, config, iKey, auth.IP_LOCK_AFTER_FAILS);
+      const nowLocked = await auth.failAttempt(db, config, uKey, config.lockAfterFails);
+      const ipLocked = await auth.failAttempt(db, config, iKey, auth.IP_LOCK_AFTER_FAILS);
       await audit(db, { userId: user ? user.id : null, action: 'login_failed', details: username, ip: req.ip });
       if (nowLocked || ipLocked) return fail(lockedMessage(config.lockMs), 429);
       return fail('اسم المستخدم أو كلمة المرور غير صحيحة.', 401);
@@ -100,6 +106,7 @@ function authRouter({ config, db }) {
     // انقفل أثناء التحقق (محاولات خاطئة بنفس اللحظة): حتى الكلمة الصحيحة تنتظر
     const lockedNow = Math.max(await auth.lockRemainingMs(db, uKey), await auth.lockRemainingMs(db, iKey));
     if (lockedNow > 0) return fail(lockedMessage(lockedNow), 429);
+    await auth.releaseAttempt(db, iKey);
 
     await auth.clearFailures(db, uKey);
     await startSession(req, user.id);

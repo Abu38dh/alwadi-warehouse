@@ -180,3 +180,22 @@ test('استيراد قائمة العملاء: لازم عمود رقم الع�
   assert.equal(s.importCustomers([{ number: '5555' }], 'small', { force: true }), 1);
   assert.ok(fs.readdirSync(dir).some(f => /^customers-list\.before-\d+\.json$/.test(f)), 'نسخة من القائمة القديمة');
 });
+
+test('السجل ما يكبر للأبد: اللي أقدم من سنتين ينشال عند التشغيل، والموقع ياخذ آخر 13 شهر', () => {
+  const { KEEP_DAYS, SITE_DAYS } = require('./customer-report');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cust-report-prune-'));
+  const day = 24 * 60 * 60 * 1000;
+  const at = (daysAgo) => new Date(Date.now() - daysAgo * day).toISOString();
+  fs.writeFileSync(path.join(dir, 'customer-activity.json'), JSON.stringify({ records: [
+    { key: 'a|1', file: 'a', customer: '1', type: 'invoice', status: 'sent', at: at(KEEP_DAYS + 5) },
+    { key: 'b|1', file: 'b', customer: '1', type: 'invoice', status: 'sent', at: at(SITE_DAYS + 5) },
+    { key: 'c|1', file: 'c', customer: '1', type: 'invoice', status: 'sent', at: at(1) }
+  ] }));
+  const r = new CustomerReport({ dataDir: dir });
+  assert.deepEqual(r.activity.records.map(x => x.file), ['b', 'c'], 'القديم جداً انشال');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'customer-activity.json'), 'utf8')).records.map(x => x.file), ['b', 'c'], 'وانحفظ');
+  // مستند جديد بعد التنظيف ينسجل في مكانه الصحيح
+  assert.equal(r.record({ file: 'd', size: 1, customerNumber: '1', docSubfolder: 'فواتير', status: 'sent' }), true);
+  assert.equal(r.record({ file: 'c', size: 1, customerNumber: '1', docSubfolder: 'فواتير', status: 'sent' }), false, 'c موجود');
+  assert.ok(SITE_DAYS >= 366 && SITE_DAYS < KEEP_DAYS);
+});

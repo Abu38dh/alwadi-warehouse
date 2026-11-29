@@ -19,6 +19,8 @@ const path = require('path');
 const { validateSiteUrl } = require('./warehouse-sync');
 
 const MAX_REMEMBERED = 3000;
+// أمر انقطع في نصه (البرنامج طفى أو أعاد التشغيل): ما يتعاد لحاله، الإدارة تشوف وتقرر
+const INTERRUPTED_RESULT = { status: 500, json: { success: false, message: 'انقطع التنفيذ لأن البرنامج أعاد التشغيل. تأكد قبل ما تعيد.' } };
 const ATTEMPTED_REASON = 'بدأ إرسالها قبل وما تأكد وصولها — ما تنعاد عشان ما تتكرر عند العميل';
 
 class WarehouseNotifier {
@@ -86,8 +88,24 @@ class WarehouseNotifier {
     if (!this.state.sent || typeof this.state.sent !== 'object') this.state.sent = {};
     if (!Array.isArray(this.state.pendingAcks)) this.state.pendingAcks = [];
     if (!this.state.attempted || typeof this.state.attempted !== 'object') this.state.attempted = {};
+    if (!this.state.commands || typeof this.state.commands !== 'object') this.state.commands = {};
     this.syncSite();
     return this.state;
+  }
+
+  /** أمر من الموقع انحفظ قبل كذا: {at, result} (result = null لو انقطع التنفيذ في نصه) */
+  savedCommand(id) {
+    const rec = this.loadState().commands[String(id)];
+    return rec && typeof rec === 'object' ? rec : null;
+  }
+
+  saveCommand(id, result) {
+    const s = this.loadState();
+    s.commands[String(id)] = { at: Date.now(), result: result || null };
+    // نحتفظ بأوامر آخر يومين بس (الموقع يلغي الأمر اللي ما انتهى خلال ساعات)
+    const cutoff = Date.now() - 2 * 24 * 60 * 60 * 1000;
+    for (const [k, v] of Object.entries(s.commands)) if (!v || !(v.at > cutoff)) delete s.commands[k];
+    try { this.saveState(); } catch (err) { try { this.log.warn(`⚠ تعذر حفظ أوامر الموقع: ${err.message}`); } catch (_) {} }
   }
 
   /**
@@ -104,6 +122,8 @@ class WarehouseNotifier {
       s.sent = {};
       s.attempted = {};
       s.pendingAcks = [];
+      s.commands = {};
+      s.parts = {};
       this.inFlight.clear();
       try { this.log.warn(`⚠ تغيّر عنوان موقع المستودع (${s.site} ← ${cfg.url}): انمسحت ذاكرة الرسائل المرسلة للموقع القديم.`); } catch (_) {}
     }
@@ -140,6 +160,19 @@ class WarehouseNotifier {
     this.inFlight.add(String(id));
   }
 
+  /** كم مرفق من الرسالة وصل للعميل (لو انقطع الواتساب في النص، الإعادة تكمل من بعدها بدل ما تكرر) */
+  sentParts(id) {
+    const n = Number((this.loadState().parts || {})[String(id)]);
+    return Number.isInteger(n) && n > 0 ? n : 0;
+  }
+
+  markPartSent(id, count) {
+    const s = this.loadState();
+    if (!s.parts || typeof s.parts !== 'object') s.parts = {};
+    s.parts[String(id)] = count;
+    this.saveState();
+  }
+
   /** ما طلع شيء فعلاً (واتساب كان مقطوع قبل الإرسال): نرجعها كأنها ما بدت */
   clearAttempt(id) {
     const s = this.loadState();
@@ -159,12 +192,15 @@ class WarehouseNotifier {
     return { ok: true, url: v.url, apiKey };
   }
 
-  async request(cfg, method, pathname, body) {
+  async request(cfg, method, pathname, body, { gzip = false } = {}) {
     const doFetch = this.fetchImpl || globalThis.fetch;
+    const raw = body ? JSON.stringify(body) : undefined;
+    // البيانات الكبيرة (تقرير العملاء) تنضغط: فيرسيل يرفض أي طلب فوق 4.5 ميقا
+    const payload = raw && gzip ? require('zlib').gzipSync(raw) : raw;
     const res = await doFetch(`${cfg.url}/api/integration${pathname}`, {
       method,
-      headers: { authorization: `Bearer ${cfg.apiKey}`, ...(body ? { 'content-type': 'application/json' } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
+      headers: { authorization: `Bearer ${cfg.apiKey}`, ...(body ? { 'content-type': 'application/json' } : {}), ...(raw && gzip ? { 'content-encoding': 'gzip' } : {}) },
+      body: payload,
       redirect: 'error',
       signal: AbortSignal.timeout(this.requestTimeoutMs)
     });
@@ -207,6 +243,7 @@ class WarehouseNotifier {
     const s = this.loadState();
     this.inFlight.delete(String(id));
     if (result === 'sent') s.sent[String(id)] = new Date().toISOString();
+    if (s.parts) delete s.parts[String(id)];
     s.pendingAcks = s.pendingAcks.filter(a => a.id !== id);
     s.pendingAcks.push({ id, result, reason: String(reason || '').slice(0, 300) });
     try { this.saveState(); } catch (err) { this.log.warn(`⚠ تعذر حفظ حالة رسائل العملاء: ${err.message}`); }
@@ -345,12 +382,26 @@ class WarehouseNotifier {
         if (!commands.length && !results.length) return;
         if (!commands.length) continue; // نرسل الحالة بعد آخر أمر
         for (const c of commands) {
-          if (!c || !c.id || this.doneCommands.has(String(c.id))) continue;
-          this.doneCommands.add(String(c.id));
+          if (!c || !c.id) continue;
+          const id = String(c.id);
+          // أمر يغيّر شي (POST) ينحفظ على الجهاز قبل التنفيذ وبعده: لو الموقع رجّعه (ما وصلته النتيجة، أو البرنامج
+          // أعاد التشغيل) ما يتنفذ مرة ثانية — نرجّع نتيجته المحفوظة. أوامر القراءة تتعاد عادي.
+          const lasting = String(c.method || '').toUpperCase() !== 'GET';
+          const saved = lasting ? this.savedCommand(id) : null;
+          if (saved) {
+            this.pendingResults.push({ id: c.id, ...(saved.result || INTERRUPTED_RESULT) });
+            if (!saved.result) this.saveCommand(id, INTERRUPTED_RESULT);
+            continue;
+          }
+          if (!lasting && this.doneCommands.has(id)) continue;
+          this.doneCommands.add(id);
           if (this.doneCommands.size > 500) this.doneCommands.delete(this.doneCommands.values().next().value);
+          if (lasting) this.saveCommand(id, null);
           let result;
           try { result = this.runCommand ? await this.runCommand(c) : { status: 501, json: { success: false, message: 'غير مدعوم' } }; } catch (err) { result = { status: 500, json: { success: false, message: (err && err.message) || 'تعذر التنفيذ' } }; }
-          this.pendingResults.push({ id: c.id, status: result.status || 200, json: result.json == null ? null : result.json });
+          const out = { status: result.status || 200, json: result.json == null ? null : result.json };
+          if (lasting) this.saveCommand(id, out);
+          this.pendingResults.push({ id: c.id, ...out });
         }
       }
     } finally {
@@ -396,10 +447,21 @@ class WarehouseNotifier {
     const hash = require('crypto').createHash('sha256').update(JSON.stringify(snap)).digest('hex');
     if (hash === this.lastReportHash && Date.now() - this.lastReportAt < 30 * 60 * 1000) return;
     try {
-      const r = await this.request(cfg, 'POST', '/customer-report', snap);
-      if (r.status === 200) { this.lastReportHash = hash; this.lastReportAt = Date.now(); }
-      else if (r.status === 404) this.reportPausedUntil = Date.now() + 30 * 60 * 1000;
-    } catch (_) { /* المرة الجاية */ }
+      const r = await this.request(cfg, 'POST', '/customer-report', snap, { gzip: true });
+      if (r.status === 200) { this.lastReportHash = hash; this.lastReportAt = Date.now(); this.reportError = null; return; }
+      if (r.status === 404) { this.reportPausedUntil = Date.now() + 30 * 60 * 1000; return; }
+      this.reportFailed(`الموقع رد (${r.status})${r.json && r.json.message ? `: ${r.json.message}` : ''}`);
+    } catch (err) { this.reportFailed(err && err.message); }
+  }
+
+  /** تقرير العملاء ما وصل للموقع: يطلع في السجل (مرة كل ساعة) وفي حالة البرنامج */
+  reportFailed(reason) {
+    const now = Date.now();
+    this.reportError = { at: new Date(now).toISOString(), reason: String(reason || 'تعذر الإرسال').slice(0, 200) };
+    if (!this.reportWarnedAt || now - this.reportWarnedAt > 60 * 60 * 1000) {
+      this.reportWarnedAt = now;
+      try { this.log.warn(`⚠ تقرير العملاء ما وصل للموقع: ${this.reportError.reason}`); } catch (_) {}
+    }
   }
 
   /** أسماء الفروع من رد النبضة (تنحفظ عشان تظهر في الإعدادات حتى لو الموقع طافي) */
@@ -448,7 +510,7 @@ class WarehouseNotifier {
   }
 
   status() {
-    return { lastPollAt: this.lastPollAt, lastHeartbeatAt: this.lastHeartbeatAt, lastError: this.lastError, pendingAcks: this.loadState().pendingAcks.length };
+    return { lastPollAt: this.lastPollAt, lastHeartbeatAt: this.lastHeartbeatAt, lastError: this.lastError, pendingAcks: this.loadState().pendingAcks.length, reportError: this.reportError || null };
   }
 }
 

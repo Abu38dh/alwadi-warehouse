@@ -42,7 +42,8 @@ const pdfParse = require('pdf-parse');
 const groupMatcher = require('./group-matcher');
 const printCapture = require('./print-capture');
 const notifier = require('./notify');
-const { CustomerReport, parseCustomerListFromItems, parseCustomerListFromCsv } = require('./customer-report');
+const customerReportLib = require('./customer-report');
+const { CustomerReport, parseCustomerListFromItems, parseCustomerListFromCsv } = customerReportLib;
 const { WarehouseSync, validateSiteUrl } = require('./warehouse-sync');
 const { WarehouseNotifier, ATTEMPTED_REASON } = require('./warehouse-notify');
 const { SiteRelayInbox } = require('./site-relay-inbox');
@@ -2085,7 +2086,9 @@ function customerReportSnapshot() {
   const store = customerReports();
   if (store.loadError && !store.activityWritable) return null;
   const customers = Array.isArray(store.customers && store.customers.customers) ? store.customers.customers : [];
-  const records = Array.isArray(store.activity && store.activity.records) ? store.activity.records : [];
+  // للموقع آخر 13 شهر بس (البيانات القديمة تكبّر الطلب وما تفيد التقرير)
+  const since = new Date(Date.now() - customerReportLib.SITE_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const records = (Array.isArray(store.activity && store.activity.records) ? store.activity.records : []).filter(r => !r.at || r.at >= since);
   const groups = {};
   if (groupIndex) {
     const numbers = new Set([...customers.map(c => c.number), ...records.map(r => r.customer)]);
@@ -2163,6 +2166,9 @@ const REMOTE_COMMANDS = {
   'GET /api/document-data': 30000
 };
 
+// اللي يقدر الموقع يغيّره في إعدادات البرنامج (صفحات الإعدادات والرسائل في الموقع)
+const REMOTE_SETTINGS_KEYS = new Set(['delayMs', 'testPhone', 'sendDocTypes', 'warehouse', 'captions']);
+
 async function runRemoteCommand(c) {
   const method = String(c.method || '').toUpperCase();
   const p = String(c.path || '');
@@ -2175,7 +2181,13 @@ async function runRemoteCommand(c) {
   const pathOnly = p.split('?')[0];
   const timeout = REMOTE_COMMANDS[`${method} ${pathOnly}`];
   if (!timeout) return { status: 403, json: { success: false, message: 'أمر غير مسموح' } };
-  return localApi(method, p, method === 'POST' ? (c.body || {}) : undefined, timeout);
+  let body = method === 'POST' ? (c.body && typeof c.body === 'object' ? c.body : {}) : undefined;
+  // الإعدادات من الموقع: بس اللي تعدّله صفحات الموقع (مجلد الفواتير، عنوان الموقع، مفتاح الربط... ما تتغير من بعيد)
+  if (method === 'POST' && pathOnly === '/api/settings') {
+    body = Object.fromEntries(Object.entries(body).filter(([k]) => REMOTE_SETTINGS_KEYS.has(k)));
+    if (!Object.keys(body).length) return { status: 400, json: { success: false, message: 'ما فيه إعدادات مسموحة' } };
+  }
+  return localApi(method, p, body, timeout);
 }
 
 /** قراءة ملف قائمة العملاء (PDF أو CSV) بدون حفظ */
@@ -2291,12 +2303,14 @@ async function deliverCustomerMessage(n) {
   try {
     let confirmed;
     if (files.length) {
-      // أول مرفق ومعه نص الرسالة، والباقي وراه بدون نص
+      // أول مرفق ومعه نص الرسالة، والباقي وراه بدون نص.
+      // كل مرفق يوصل ينحفظ: لو انقطع الواتساب في النص، الإعادة تكمل من المرفق اللي بعده (العميل ما يشوف تكرار)
       confirmed = true;
-      for (let i = 0; i < files.length; i++) {
+      for (let i = notifier.sentParts(n.id); i < files.length; i++) {
         const caption = i === 0 ? String(n.text || '') : '';
         const r = await client.sendMessage(chatId, files[i], { caption: caption || undefined, waitForAck: true, ackTimeoutMs: 60000 });
         if (!(r && r.ack)) confirmed = false;
+        try { notifier.markPartSent(n.id, i + 1); } catch (err) { console.error(`❌ ${who}: تعذر حفظ تقدّم الإرسال (${err.message})`); }
       }
     } else {
       const r = await client.sendMessage(chatId, String(n.text || ''), { waitForAck: true, ackTimeoutMs: 60000 });
@@ -4374,6 +4388,7 @@ module.exports = {
     customerGroupCount: () => (groupIndex ? groupIndex.valid.length : 0),
     queue,
     messageQueue,
-    processedRegistry
+    processedRegistry,
+    REQUEUE
   }
 };

@@ -11,7 +11,7 @@
   <section class="card wa-conn wa-<%= waState.tone %>">
     <div class="card-title"><span class="card-icon <%= waState.tone === 'ok' ? 'tone-success' : waState.tone === 'bad' ? 'tone-danger' : 'tone-gold' %>"><%- icon('send') %></span><h2>اتصال واتساب الشركة</h2></div>
     <% if (!reachable) { %>
-      <p class="wa-state-line"><strong>نظام الإرسال يعيد التشغيل…</strong></p>
+      <p class="wa-state-line"><strong>برنامج الواتساب يعيد التشغيل…</strong></p>
     <% } else { %>
       <p class="wa-state-line"><strong id="wa-label"><%= waState.label %></strong><% if (wa.phone) { %> · <span dir="ltr"><%= wa.phone %></span><% } %></p>
       <% if (wa.status !== 'connected') { %><p class="card-sub" id="wa-text"><%= waState.text %></p><% } %>
@@ -23,7 +23,7 @@
           <li>وجّه الكاميرا على الباركود — يتصل خلال ثواني</li>
         </ol>
       </div>
-      <form method="post" action="/admin/whatsapp/reset" class="wa-reset" data-once data-confirm="<%= wa.status === 'connected' ? 'هذا يفصل واتساب الشركة عن النظام، والإرسال يوقف لين تمسح الباركود من جديد. متأكد؟' : 'طلب باركود جديد؟' %>">
+      <form method="post" action="/admin/whatsapp/reset" class="wa-reset" data-once data-confirm="<%= wa.status === 'connected' ? 'متأكد من فصل واتساب الشركة؟' : 'طلب باركود جديد؟' %>"<%- wa.status === 'connected' ? ' data-confirm-danger' : '' %>>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <button type="submit" class="btn btn-ghost btn-small"><%- icon('refresh') %> <%= wa.status === 'connected' ? 'فصل واتساب وربط جوال ثاني' : 'باركود جديد' %></button>
       </form>
@@ -32,7 +32,7 @@
 
   <%# ---------- الأرقام ---------- %>
   <section class="card">
-    <div class="card-title"><span class="card-icon"><%- icon('chart') %></span><h2>من آخر تشغيل لنظام الإرسال</h2></div>
+    <div class="card-title"><span class="card-icon"><%- icon('chart') %></span><h2>من آخر تشغيل لبرنامج الواتساب</h2></div>
     <div class="kpis kpis-3">
       <div class="kpi"><span class="kpi-label">انرسلت</span><span class="kpi-value"><%= counts.sent %></span></div>
       <div class="kpi"><span class="kpi-label">تحتاج مراجعة</span><span class="kpi-value<%= counts.review ? ' text-danger' : '' %>"><%= counts.review %></span></div>
@@ -55,7 +55,7 @@
           <a class="item-link" href="<%= viewHref(c) %>"><strong><%= c.docTypeLabel %></strong><span class="muted"> · عميل نقدي <%= c.customerNumber || '' %></span></a>
           <div class="item-meta"><%= c.fileName %></div>
         </div>
-        <form method="post" action="/admin/whatsapp/cash-done" data-once>
+        <form method="post" action="/admin/whatsapp/cash-done" data-once data-confirm="متأكد إنها انطبعت؟">
           <input type="hidden" name="_csrf" value="<%= csrfToken %>">
           <input type="hidden" name="file_path" value="<%= c.filePath %>">
           <button type="submit" class="btn btn-primary btn-small"><%- icon('check') %> تمت الطباعة</button>
@@ -93,8 +93,8 @@
           <span>الوجهة: <strong><%= l.phone && l.phone !== '-' ? l.phone : '—' %></strong></span>
         </div>
         <div class="wa-log-status">
-          <% if (isSent) { %><span class="text-success"><%- icon('check') %> انرسل</span><% if (l.reason) { %> <span class="muted small"><%= l.reason %></span><% } %>
-          <% } else if (isSkipped) { %><span class="muted"><%= l.skipKind === 'cash' ? 'نقدي — ما انرسل' : 'موقوف — ما انرسل' %><%= l.reason ? ': ' + l.reason : '' %></span>
+          <% if (isSent) { %><span class="text-success"><%- icon('check') %> انرسلت</span><% if (l.reason) { %> <span class="muted small"><%= l.reason %></span><% } %>
+          <% } else if (isSkipped) { %><span class="muted"><%= l.skipKind === 'cash' ? 'نقدي — ما انرسلت' : 'موقوف — ما انرسلت' %><%= l.reason ? ': ' + l.reason : '' %></span>
           <% } else { %><span class="text-danger"><%- icon('alert') %> <%= l.reason || 'تعذر الإرسال' %></span><% } %>
         </div>
         <div class="wa-log-actions">
@@ -120,12 +120,12 @@
                 <button type="button" class="btn btn-ghost btn-small" data-cancel>إلغاء</button>
               </form>
             </details>
-            <form method="post" action="/admin/whatsapp/dismiss" data-once>
+            <form method="post" action="/admin/whatsapp/dismiss" data-once data-confirm="متأكد من الحذف بدون إرسال؟" data-confirm-danger>
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">
               <input type="hidden" name="back" value="/admin/whatsapp?show=<%= show %>">
               <input type="hidden" name="id" value="<%= l.id %>">
               <input type="hidden" name="file_name" value="<%= l.fileName %>">
-              <button type="submit" class="btn btn-ghost btn-small" title="يشيله من القائمة بدون إرسال">إخفاء</button>
+              <button type="submit" class="btn btn-ghost btn-small">حذف بدون إرسال</button>
             </form>
           <% } %>
           <% if (isSkipped && l.skipKind !== 'cash' && l.docTypeClass === 'clearance' && l.filePath) { %>

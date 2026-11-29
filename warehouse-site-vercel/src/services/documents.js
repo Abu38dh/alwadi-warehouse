@@ -9,10 +9,10 @@ const { mainBranchName, allBranches, branchName } = require('./branches');
 
 const STATUSES = ['received', 'preparing', 'prepared', 'handed_to_courier'];
 const STATUS_LABELS = {
-  received: 'جديدة',
+  received: 'وصل للمستودع',
   preparing: 'قيد التجهيز',
-  prepared: 'جاهزة',
-  handed_to_courier: 'سُلّمت للموصل'
+  prepared: 'تم التجهيز',
+  handed_to_courier: 'سُلّم للموصل'
 };
 // التبويبات في صفحة المستندات (المفتوحة فقط) — مع شرح قصير لكل مرحلة
 const OPEN_TABS = [

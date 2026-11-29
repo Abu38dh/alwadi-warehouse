@@ -43,7 +43,7 @@ test('واتساب والإرسال: الصفحات من حالة البرنام
     page = await admin.html('/admin/whatsapp/messages');
     assert.match(page, /فاتورتكم يا غالي/);
     assert.match(page, /placeholder="مرفق كشف الحساب"/);
-    assert.match(page, /رسائل حالة الطلب/);
+    assert.match(page, /رسائل حالة الفسح/);
     // الإعدادات: أنواع المستندات وقروب المستودع
     page = await admin.html('/admin/whatsapp/settings');
     assert.match(page, /name="send_return" value="1"(?! checked)/);

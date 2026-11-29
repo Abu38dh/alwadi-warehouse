@@ -7,7 +7,7 @@
   <div class="dash-col">
     <%# ---------- ١) مع المستند ---------- %>
     <% if (!captions) { %>
-      <section class="card"><p><%- icon('alert') %> نظام الإرسال ما يرد الحين، فنصوص المستندات ما تقدر تنعرض. حدّث الصفحة بعد ثواني.</p></section>
+      <section class="card"><p><%- icon('alert') %> برنامج الواتساب ما يرد الحين، فنصوص المستندات ما تقدر تنعرض. حدّث الصفحة بعد ثواني.</p></section>
     <% } else { %>
     <form method="post" action="/admin/whatsapp/messages/captions" class="card" data-once>
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -22,16 +22,16 @@
     <% } %>
 
     <%# ---------- ٢) حالة الطلب ---------- %>
-    <%- include('partials/status-messages-form', { action: '/admin/whatsapp/messages/status', formTitle: '٢) رسائل حالة الطلب' }) %>
+    <%- include('partials/status-messages-form', { action: '/admin/whatsapp/messages/status', formTitle: '٢) رسائل حالة الفسح' }) %>
   </div>
 
   <div class="dash-col">
     <section class="card">
-      <div class="card-title"><span class="card-icon"><%- icon('chart') %></span><h2>رسائل حالة الطلب اليوم</h2></div>
+      <div class="card-title"><span class="card-icon"><%- icon('chart') %></span><h2>رسائل حالة الفسح اليوم</h2></div>
       <div class="kpis kpis-3">
         <div class="kpi"><span class="kpi-label">تنتظر الإرسال</span><span class="kpi-value"><%= stats.pending %></span></div>
-        <div class="kpi"><span class="kpi-label">أُرسلت</span><span class="kpi-value"><%= stats.sentToday %></span></div>
-        <div class="kpi"><span class="kpi-label">ما أُرسلت</span><span class="kpi-value<%= stats.failedToday ? ' text-danger' : '' %>"><%= stats.failedToday %></span></div>
+        <div class="kpi"><span class="kpi-label">انرسلت</span><span class="kpi-value"><%= stats.sentToday %></span></div>
+        <div class="kpi"><span class="kpi-label">ما انرسلت</span><span class="kpi-value<%= stats.failedToday ? ' text-danger' : '' %>"><%= stats.failedToday %></span></div>
       </div>
     </section>
 
