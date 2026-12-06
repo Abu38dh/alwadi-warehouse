@@ -255,21 +255,23 @@ Step 'الحفظ في GitHub'
 $gitNote = ''
 if (-not $SkipGit) {
   Push-Location $Root
+  # git يكتب تنبيهات عادية على stderr، و PowerShell 5 يعتبرها أخطاء: نشغّله عن طريق cmd
+  $ErrorActionPreference = 'Continue'
   try {
-    git add -A
-    $changes = git status --porcelain
+    & cmd.exe /c 'git add -A 2>nul'
+    $changes = & cmd.exe /c 'git status --porcelain 2>nul'
     if ($changes) {
       if (-not $Message -and -not $Yes) { $Message = Read-Host 'وصف قصير للتعديل (أو Enter)' }
       if (-not $Message) { $Message = "نشر $Stamp" }
       $msgFile = Join-Path $State "msg-$Stamp.txt"
       [IO.File]::WriteAllText($msgFile, $Message, (New-Object Text.UTF8Encoding $false))
-      git commit -q -F $msgFile
+      & cmd.exe /c ("git commit -q -F `"$msgFile`" 2>nul")
       Remove-Item $msgFile -Force
     }
-    git push origin main 2>&1 | ForEach-Object { Say $_ }
-    if ($LASTEXITCODE -ne 0) { $gitNote = 'الحفظ في GitHub ما تم (سجّل دخول GitHub: افتح PowerShell واكتب git push داخل مجلد المشروع مرة وحدة).'; Say $gitNote 'Yellow' }
+    & cmd.exe /c 'git push origin main 2>&1' | ForEach-Object { Say $_ }
+    if ($LASTEXITCODE -ne 0) { $gitNote = 'التعديلات محفوظة على الجهاز، بس ما انرفعت لـ GitHub (سجّل دخول GitHub مرة وحدة: افتح PowerShell داخل مجلد المشروع واكتب git push).'; Say $gitNote 'Yellow' }
     else { Say 'انحفظ في GitHub.' 'Green' }
-  } finally { Pop-Location }
+  } finally { Pop-Location; $ErrorActionPreference = 'Stop' }
 }
 
 # ---------------------------------------------------------------- تم
