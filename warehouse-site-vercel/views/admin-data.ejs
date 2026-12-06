@@ -18,36 +18,9 @@
 </section>
 
 <section class="card">
-  <h2><%- icon('download') %> نسخة من السجلات</h2>
-  <p class="muted">ملف فيه كل السجلات (الفسوحات، الحركات، الرسائل، سجل العمليات...) بدون ملفات الـ PDF والسندات، وبدون كلمات المرور والمفاتيح. حمّلها قبل أي تصفير.</p>
+  <h2><%- icon('download') %> نسخة احتياطية من السجلات</h2>
+  <p class="muted">ملف فيه كل السجلات (الفسوحات، الحركات، الرسائل، سجل العمليات...) بدون ملفات الـ PDF والسندات، وبدون كلمات المرور والمفاتيح. احفظه عندك بين فترة وفترة.</p>
   <a class="btn btn-ghost" href="/admin/data/backup.json"><%- icon('download') %> تحميل النسخة</a>
-</section>
-
-<section class="card">
-  <h2><%- icon('alert') %> تصفير بيانات التشغيل</h2>
-  <p>يمسح: <strong>كل الفسوحات وملفاتها وحركاتها وسنداتها، رسائل العملاء، مستندات الفروع المنتظرة، أوامر برنامج الواتساب، سجل العمليات</strong>. ترقيم الفسوحات يرجع من 1.</p>
-  <p>يبقى: <strong>الحسابات، مفتاح الربط مع برنامج الواتساب، الفروع وأجهزتها، الإعدادات ونصوص الرسائل</strong>.</p>
-  <p class="text-warn">ما فيه تراجع بعد التصفير.</p>
-  <form method="post" action="/admin/data/reset" class="form form-tight" autocomplete="off" data-once data-confirm="متأكد؟ التصفير ما يتراجع عنه." data-confirm-danger>
-    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-    <label class="check">
-      <input type="checkbox" name="include_people" value="1">
-      <span>امسح كمان أسماء الموظفين والموصلين (<%= counts.workers + counts.couriers %>)</span>
-    </label>
-    <label class="check">
-      <input type="checkbox" name="remove_stopped_users" value="1">
-      <span>احذف حسابات الدخول الموقوفة نهائياً (<%= counts.stoppedUsers %>)</span>
-    </label>
-    <label class="check">
-      <input type="checkbox" name="remove_stopped_devices" value="1">
-      <span>احذف أجهزة الفروع الموقوفة نهائياً (<%= counts.stoppedDevices %>)</span>
-    </label>
-    <label for="confirm-word">للتأكيد اكتب: <strong><%= resetWord %></strong></label>
-    <input class="input" id="confirm-word" name="confirm_word" type="text" autocomplete="off" required>
-    <div class="form-actions">
-      <button type="submit" class="btn btn-danger">تصفير</button>
-    </div>
-  </form>
 </section>
 
 <%- include('partials/foot') %>

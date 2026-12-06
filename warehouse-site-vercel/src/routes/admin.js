@@ -439,15 +439,14 @@ function adminRouter({ config, db, engine = null }) {
     res.render('customer', { title: `العميل ${number}`, number, data: snap ? customerReport.customerHistory(snap, number) : null });
   });
 
-  // ---------- بيانات المنصة (حساب المالك فقط): نسخة وتصفير ----------
+  // ---------- بيانات المنصة (حساب المالك فقط): الأعداد والنسخة الاحتياطية ----------
 
   // لغير المالك الصفحة "غير موجودة" (ما تبيّن إن فيه صفحة مخفية)
   const requireSuper = (req, res, next) => (req.user && req.user.isSuper ? next() : res.status(404).render('error', { title: 'غير موجود', message: 'الصفحة أو المستند غير موجود.' }));
-  const RESET_WORD = 'تصفير';
 
   router.get('/data', requireSuper, async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.render('admin-data', { title: 'بيانات المنصة', counts: await dataAdmin.counts(db), resetWord: RESET_WORD });
+    res.render('admin-data', { title: 'بيانات المنصة', counts: await dataAdmin.counts(db) });
   });
 
   router.get('/data/backup.json', requireSuper, async (req, res) => {
@@ -456,25 +455,6 @@ function adminRouter({ config, db, engine = null }) {
     const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
     res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="alwadi-backup-${stamp}.json"`, 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(data, null, 1));
-  });
-
-  router.post('/data/reset', requireSuper, async (req, res) => {
-    if (String(req.body.confirm_word || '').trim() !== RESET_WORD) {
-      auth.flash(req, 'danger', `ما تم شي: اكتب كلمة "${RESET_WORD}" بالضبط للتأكيد.`);
-      return res.redirect('/admin/data');
-    }
-    const includePeople = req.body.include_people === '1';
-    const removeStoppedUsers = req.body.remove_stopped_users === '1';
-    const removeStoppedDevices = req.body.remove_stopped_devices === '1';
-    const before = await dataAdmin.resetOperational(db, { includePeople, removeStoppedUsers, removeStoppedDevices });
-    await audit(db, { userId: req.user.id, action: 'data_reset', details: `docs=${before.documents} notifs=${before.notifications} people=${includePeople ? 1 : 0} users=${removeStoppedUsers ? before.stoppedUsers : 0} devices=${removeStoppedDevices ? before.stoppedDevices : 0}`, ip: req.ip });
-    const extra = [
-      includePeople ? `${before.workers + before.couriers} اسم موظف/موصل` : '',
-      removeStoppedUsers ? `${before.stoppedUsers} حساب موقوف` : '',
-      removeStoppedDevices ? `${before.stoppedDevices} جهاز فرع موقوف` : ''
-    ].filter(Boolean);
-    auth.flash(req, 'success', `تم التصفير: انمسح ${before.documents} فسح و ${before.notifications} رسالة${extra.length ? ` و ${extra.join(' و ')}` : ''}. الحسابات الشغّالة والإعدادات والفروع باقية.`);
-    res.redirect('/admin/data');
   });
 
   // ---------- الربط مع البرنامج ----------
