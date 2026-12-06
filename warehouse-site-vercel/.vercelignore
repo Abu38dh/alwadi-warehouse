@@ -1,5 +1,7 @@
 data
 tests
 .env
+.env*
+.vercel
 *.log
 node_modules

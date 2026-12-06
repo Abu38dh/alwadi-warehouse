@@ -14,6 +14,7 @@ const installer = require('../services/installer');
 const reports = require('../services/reports');
 const customerReport = require('../services/customer-report');
 const { buildXlsx } = require('../services/xlsx-writer');
+const dataAdmin = require('../services/data-admin');
 const { formatRiyadh } = require('../services/time');
 
 function adminRouter({ config, db, engine = null }) {
@@ -436,6 +437,37 @@ function adminRouter({ config, db, engine = null }) {
     if (!number) return next();
     const snap = await customerReport.loadSnapshot(db);
     res.render('customer', { title: `العميل ${number}`, number, data: snap ? customerReport.customerHistory(snap, number) : null });
+  });
+
+  // ---------- بيانات المنصة (حساب المالك فقط): نسخة وتصفير ----------
+
+  // لغير المالك الصفحة "غير موجودة" (ما تبيّن إن فيه صفحة مخفية)
+  const requireSuper = (req, res, next) => (req.user && req.user.isSuper ? next() : res.status(404).render('error', { title: 'غير موجود', message: 'الصفحة أو المستند غير موجود.' }));
+  const RESET_WORD = 'تصفير';
+
+  router.get('/data', requireSuper, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.render('admin-data', { title: 'بيانات المنصة', counts: await dataAdmin.counts(db), resetWord: RESET_WORD });
+  });
+
+  router.get('/data/backup.json', requireSuper, async (req, res) => {
+    const data = await dataAdmin.exportRecords(db);
+    await audit(db, { userId: req.user.id, action: 'data_exported', ip: req.ip });
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+    res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="alwadi-backup-${stamp}.json"`, 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(data, null, 1));
+  });
+
+  router.post('/data/reset', requireSuper, async (req, res) => {
+    if (String(req.body.confirm_word || '').trim() !== RESET_WORD) {
+      auth.flash(req, 'danger', `ما تم شي: اكتب كلمة "${RESET_WORD}" بالضبط للتأكيد.`);
+      return res.redirect('/admin/data');
+    }
+    const includePeople = req.body.include_people === '1';
+    const before = await dataAdmin.resetOperational(db, { includePeople });
+    await audit(db, { userId: req.user.id, action: 'data_reset', details: `docs=${before.documents} notifs=${before.notifications} people=${includePeople ? 1 : 0}`, ip: req.ip });
+    auth.flash(req, 'success', `تم التصفير: انمسح ${before.documents} فسح و ${before.notifications} رسالة${includePeople ? ` و ${before.workers + before.couriers} اسم موظف/موصل` : ''}. الحسابات والإعدادات والفروع باقية.`);
+    res.redirect('/admin/data');
   });
 
   // ---------- الربط مع البرنامج ----------

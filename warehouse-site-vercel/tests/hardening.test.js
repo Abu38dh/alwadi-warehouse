@@ -105,6 +105,56 @@ test('فسح ملفه أكبر من حد الموقع: ينسجّل بدون ا�
   } finally { await site.close(); }
 });
 
+test('بيانات المنصة: للمالك بس، النسخة بدون أسرار، والتصفير يمسح التشغيل ويخلي الحسابات والمفتاح', async () => {
+  const site = await startSite({ superadminUsername: 'owner' });
+  try {
+    const admin = await setupAdmin(site);
+    const key = await newKey(admin);
+    const pdf = fakePdf('reset-me');
+    assert.equal((await upload(site, key, pdf, clearanceMeta(pdf))).status, 201);
+    site.db.prepare("INSERT INTO workers (name, active, created_at) VALUES ('محمد', 1, ?)").run(new Date().toISOString());
+
+    // الإدارة العادية: الصفحة غير موجودة، وما تطلع في القائمة
+    assert.equal((await admin.get('/admin/data')).status, 404);
+    assert.equal((await admin.get('/admin/data/backup.json')).status, 404);
+    assert.ok(!(await admin.html('/documents')).includes('/admin/data'));
+    assert.equal((await admin.post('/admin/data/reset', { confirm_word: 'تصفير' }, '/admin/users')).status, 404);
+    assert.equal(site.db.prepare('SELECT COUNT(*) AS n FROM documents').get().n, 1, 'ما انمسح شي');
+
+    // المالك
+    const hash = await auth.hashPassword(site.config, 'owner-secret-1');
+    site.db.prepare("INSERT INTO users (username, password_hash, full_name, role, active, created_at) VALUES ('owner', ?, 'المالك', 'admin', 1, ?)").run(hash, new Date().toISOString());
+    const owner = browser(site.base);
+    assert.equal((await owner.post('/login', { username: 'owner', password: 'owner-secret-1' })).status, 302);
+    assert.ok((await owner.html('/documents')).includes('/admin/data'), 'الرابط يطلع للمالك');
+
+    const backup = await (await owner.get('/admin/data/backup.json')).text();
+    const parsed = JSON.parse(backup);
+    assert.equal(parsed.documents.length, 1);
+    assert.ok(!backup.includes('password_hash') && !backup.includes(key), 'ما فيها كلمات مرور ولا مفتاح الربط');
+    assert.ok(parsed.settings.every(s => !/key|secret|token|hash/i.test(s.key)), 'ولا إعدادات سرية');
+
+    // كلمة تأكيد غلط: ما يصير شي
+    await owner.post('/admin/data/reset', { confirm_word: 'نعم' }, '/admin/data');
+    assert.equal(site.db.prepare('SELECT COUNT(*) AS n FROM documents').get().n, 1);
+
+    await owner.post('/admin/data/reset', { confirm_word: 'تصفير' }, '/admin/data');
+    for (const t of ['documents', 'document_files', 'document_events', 'wa_notifications']) {
+      assert.equal(site.db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n, 0, `${t} انمسح`);
+    }
+    assert.equal(site.db.prepare("SELECT COUNT(*) AS n FROM file_chunks WHERE key GLOB '[0-9][0-9][0-9][0-9]/*'").get().n, 0, 'ملفات الفسوحات انمسحت');
+    assert.equal(site.db.prepare('SELECT COUNT(*) AS n FROM workers').get().n, 1, 'الموظفين باقين (ما انختار)');
+    assert.ok(site.db.prepare('SELECT COUNT(*) AS n FROM users').get().n >= 2, 'الحسابات باقية');
+
+    // المفتاح شغّال، والترقيم رجع من 1، وسجل المستند رجع "إضافة فقط"
+    const pdf2 = fakePdf('after-reset');
+    const r = await upload(site, key, pdf2, clearanceMeta(pdf2));
+    assert.equal(r.status, 201, 'مفتاح الربط شغّال');
+    assert.equal((await r.json()).id, 1, 'أول فسح بعد التصفير = 1');
+    assert.throws(() => site.db.prepare('DELETE FROM document_events').run(), /append-only/);
+  } finally { await site.close(); }
+});
+
 test('جهاز فرع موقوف ما يرجع لو أعاد التركيب باسم كمبيوتر ثاني، والأجهزة الشغّالة ما تتأثر', async () => {
   const site = await startSite();
   try {

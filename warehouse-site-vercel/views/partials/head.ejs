@@ -35,6 +35,8 @@
     { key: 'branches', href: '/admin/branches', label: 'أجهزة المحاسبين', icon: 'warehouse' },
     { key: 'integration', href: '/admin/integration', label: 'الربط مع برنامج الواتساب', icon: 'link' }
   ].filter(function (item) { return !(engineEnabled && (item.key === 'integration' || item.key === 'messages')); }) : [];
+  // حساب المالك فقط
+  if (isAdmin && locals.isSuper) adminItems.push({ key: 'data', href: '/admin/data', label: 'بيانات المنصة', icon: 'activity' });
   function navLink(item, cls) {
     var active = item.key === current;
     return '<a href="' + item.href + '" class="' + cls + (active ? ' active' : '') + '"' + (active ? ' aria-current="page"' : '') + '>'
