@@ -40,7 +40,7 @@ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 test.after(() => { try { fs.rmSync(TMP, { recursive: true, force: true }); } catch (_) {} });
 
 /** موقع مستودع وهمي: يستقبل المستندات ويحفظ ما وصله. respond يحدد الرد (الافتراضي: استلام صحيح بدون تكرار) */
-async function startFakeSite({ apiKey = 'secret-key', respond = null } = {}) {
+async function startFakeSite({ apiKey = 'secret-key', respond = null, maxBytes = 0, acceptOmitted = true } = {}) {
   const received = [];
   const seen = new Set();
   const state = { down: false }; // down = الموقع مطفي: يقطع الاتصال بدون أي رد
@@ -55,8 +55,15 @@ async function startFakeSite({ apiKey = 'secret-key', respond = null } = {}) {
         if (req.headers.authorization !== `Bearer ${apiKey}`) return reply(401, { ok: false, error: 'unauthorized' });
         const form = await new Response(Buffer.concat(chunks), { headers: { 'content-type': req.headers['content-type'] } }).formData();
         const meta = JSON.parse(form.get('meta'));
-        const pdf = Buffer.from(await form.get('pdf').arrayBuffer());
+        const file = form.get('pdf');
+        if (!file) {
+          // تسجيل بدون ملف (الملف أكبر من حد الموقع)
+          if (acceptOmitted && meta.pdf_omitted === 'too_large') { received.push({ meta, sha: meta.sha256, omitted: true }); return reply(201, { ok: true, duplicate: false, sha256: meta.sha256 }); }
+          return reply(400, { ok: false, error: 'missing_pdf' });
+        }
+        const pdf = Buffer.from(await file.arrayBuffer());
         const sha = sha256(pdf);
+        if (maxBytes && pdf.length > maxBytes) { received.push({ meta, sha, size: pdf.length, tooLarge: true }); return reply(413, { ok: false, error: 'too_large' }); }
         received.push({ meta, sha, size: pdf.length });
         if (respond) { const r = respond({ meta, sha, count: received.length }); if (r) return reply(r.status, r.body); }
         const duplicate = seen.has(sha);
@@ -134,6 +141,34 @@ test('نفس الملف لا يُضاف مرتين، ولا يُعاد رفعه 
     const again = newSync('s2', { siteUrl: site.url, apiKey: 'secret-key' });
     assert.equal(again.queueForWarehouse(SAMPLE_CLEARANCE, {}).already, true);
     assert.equal(site.received.length, 1);
+  } finally { await sync.stop(); await site.close(); }
+});
+
+test('فسح ملفه أكبر من حد الموقع: يتسجّل في الموقع بدون الملف، والملف يبقى محفوظ هنا، وما يعطّل اللي بعده', async () => {
+  const site = await startFakeSite({ maxBytes: 100 });
+  const sync = newSync('s-big', { siteUrl: site.url, apiKey: 'secret-key' });
+  try {
+    sync.start();
+    sync.queueForWarehouse(SAMPLE_CLEARANCE, { doc_type: 'clearance', customer_number: '1001' });
+    assert.ok(await waitFor(() => sync.pendingCount() === 0), 'خلص من الانتظار');
+    const omitted = site.received.find(r => r.omitted);
+    assert.ok(omitted, 'انسجّل في الموقع بدون الملف');
+    assert.equal(omitted.meta.sha256, sha256(fs.readFileSync(SAMPLE_CLEARANCE)));
+    assert.equal(omitted.meta.customer_number, '1001', 'ببياناته');
+    assert.equal(sync.rejectedCount(), 1, 'الملف نفسه محفوظ في rejected');
+    assert.equal(sync.queueForWarehouse(SAMPLE_CLEARANCE, {}).already, true, 'ما يُعاد');
+  } finally { await sync.stop(); await site.close(); }
+});
+
+test('موقع قديم ما يقبل التسجيل بدون ملف: الفسح الكبير ينتقل لـ rejected (السلوك السابق)', async () => {
+  const site = await startFakeSite({ maxBytes: 100, acceptOmitted: false });
+  const sync = newSync('s-big-old', { siteUrl: site.url, apiKey: 'secret-key' });
+  try {
+    sync.start();
+    sync.queueForWarehouse(SAMPLE_CLEARANCE, { customer_number: '1001' });
+    assert.ok(await waitFor(() => sync.pendingCount() === 0));
+    assert.equal(sync.rejectedCount(), 1, 'محفوظ في rejected');
+    assert.ok(!site.received.some(r => r.omitted), 'ما انسجّل بدون ملف');
   } finally { await sync.stop(); await site.close(); }
 });
 
@@ -551,4 +586,75 @@ test('اسم العميل من اسم القروب: الكلمات العامة 
   assert.equal(customerNameFromGroupName('قروب العميل 1002'), '');
   assert.equal(customerNameFromGroupName('عميل 4455 - شركة الأمل'), 'شركة الأمل');
   assert.equal(customerNameFromGroupName('ورشة رقم واحد 2040'), 'ورشة رقم واحد');
+});
+
+// ---------- قفل قروب العميل (حماية من قروب جديد بنفس الرقم) ----------
+
+/** عميل واتساب وهمي يعرف قائمة قروبات متغيّرة (groupsRef.list) */
+function fakeClientFor(groupsRef, { throwErr = null } = {}) {
+  return {
+    async getChatById(id) {
+      if (throwErr) throw throwErr();
+      const g = groupsRef.list.find(x => x.id === id);
+      return g ? { isGroup: true, id: { _serialized: g.id }, name: g.name } : null;
+    },
+    async getNumberId(p) { return { _serialized: `${p}@c.us` }; },
+    async sendMessage() { return { ack: true }; }
+  };
+}
+
+test('قفل قروب العميل: قروب جديد بنفس الرقم ما يُرسل تلقائياً، والإرسال اليدوي يؤكّده ويحدّثه', async () => {
+  const NEW_GROUP = '120363000000000055@g.us';
+  const groupsRef = { list: [{ id: CUSTOMER_GROUP, name: 'مؤسسة النخبة 1001' }] };
+  app._test.setWhatsApp({ ready: true, fakeClient: fakeClientFor(groupsRef), media: MessageMedia });
+  app._test.setGroups(groupsRef.list);
+  app.CONFIG.dryRun = false; app.CONFIG.testPhone = '';
+  app._test.resetCustomerGroups();
+  try {
+    // أول إرسال: يُعتمد القروب الحالي
+    assert.equal((await app._test.planDelivery('1001')).ok, true, 'أول مرة يُرسل');
+    assert.equal(app._test.approvedGroupOf('1001'), CUSTOMER_GROUP, 'اتحفظ قروب العميل');
+    // نفس القروب لاحقاً: يُرسل عادي
+    assert.equal((await app._test.planDelivery('1001')).ok, true, 'نفس القروب يُرسل');
+
+    // قروب جديد بنفس الرقم (معرّف مختلف): لا إرسال تلقائي
+    groupsRef.list = [{ id: NEW_GROUP, name: 'ورشة السرعة 1001' }];
+    app._test.setGroups(groupsRef.list);
+    const blocked = await app._test.planDelivery('1001');
+    assert.equal(blocked.ok, false, 'القروب الجديد ما يُرسل تلقائياً');
+    assert.match(blocked.reason, /تغيّر/);
+    assert.equal(app._test.approvedGroupOf('1001'), CUSTOMER_GROUP, 'الربط ما تغيّر تلقائياً');
+
+    // إرسال يدوي (موافقة الإدارة): يُحدّث الربط ويُرسل
+    const confirmed = await app._test.planDelivery('1001', { trustChange: true });
+    assert.equal(confirmed.ok, true, 'الإرسال اليدوي ينجح');
+    assert.equal(app._test.approvedGroupOf('1001'), NEW_GROUP, 'اتحدّث الربط بالموافقة');
+  } finally {
+    app._test.resetCustomerGroups();
+    app._test.setGroups(GROUPS);
+  }
+});
+
+test('خطأ مؤقت في فحص القروب: المستند ينتظر ويُعاد المحاولة (مو مراجعة)، والقروب الفعلي المفقود يروح للمراجعة', async () => {
+  const groupsRef = { list: [{ id: CUSTOMER_GROUP, name: 'مؤسسة النخبة 1001' }] };
+  app.CONFIG.dryRun = false; app.CONFIG.testPhone = '';
+  app._test.resetCustomerGroups();
+  try {
+    // خطأ مؤقت (مهلة/انشغال): ينتظر
+    app._test.setWhatsApp({ ready: true, fakeClient: fakeClientFor(groupsRef, { throwErr: () => new Error('timeout') }), media: MessageMedia });
+    app._test.setGroups(groupsRef.list);
+    const waiting = await app._test.planDelivery('1001');
+    assert.equal(waiting.ok, false);
+    assert.equal(waiting.notReady, true, 'ينتظر ويُعاد المحاولة');
+
+    // خطأ "القروب غير موجود" (404): مراجعة
+    const gone = () => { const e = new Error('item-not-found'); e.output = { statusCode: 404 }; return e; };
+    app._test.setWhatsApp({ ready: true, fakeClient: fakeClientFor(groupsRef, { throwErr: gone }), media: MessageMedia });
+    const review = await app._test.planDelivery('1001');
+    assert.equal(review.ok, false);
+    assert.ok(!review.notReady, 'القروب فعلاً مفقود => مراجعة مو انتظار');
+  } finally {
+    app._test.resetCustomerGroups();
+    app._test.setGroups(GROUPS);
+  }
 });

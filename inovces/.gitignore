@@ -6,6 +6,8 @@ node_modules/
 devices.json
 relay-jobs.json
 client-device.json
+customer-groups.json
+site-relay-pending.json
 outbox/
 warehouse-outbox/
 client-package/

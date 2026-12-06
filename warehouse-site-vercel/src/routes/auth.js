@@ -76,16 +76,20 @@ function authRouter({ config, db }) {
   router.post('/login', async (req, res) => {
     const username = String(req.body.username || '').trim().slice(0, 64);
     const password = String(req.body.password || '').slice(0, 200);
-    const uKey = auth.userKey(username);
+    // القفل مربوط بالاسم + عنوان المحاوِل: محاولات شخص من مكان ثاني ما تقفل حساب المدير من مكانه.
+    const uKey = auth.userKey(username, req.ip);
     const iKey = auth.ipKey(req.ip);
+    // حساب المالك: الدخول ما ينقفل عليه أبداً
+    const isSuper = auth.isSuperUsername(config, username);
     const fail = (error, status) => res.status(status).render('login', { title: 'تسجيل الدخول', error, username });
     const lockedMessage = (ms) => `محاولات كثيرة خاطئة. الدخول مقفل مؤقتاً، حاول بعد ${Math.max(1, Math.ceil(ms / 60000))} دقيقة.`;
 
-    // المحاولة تنحجز قبل فحص كلمة المرور (للاسم وللعنوان): اللي بعد الحد ترجع مقفلة على طول
-    const u = await auth.reserveAttempt(db, config, uKey, config.lockAfterFails);
+    // المحاولة تنحجز قبل فحص كلمة المرور (للاسم+العنوان وللعنوان وحده): اللي بعد الحد ترجع مقفلة على طول.
+    // حساب المالك: ما ينقفل اسمه أبداً، لكن حد العنوان يبقى (يمنع تجربة كلمات مرور بلا حد من نفس المكان)
+    const u = isSuper ? { locked: false } : await auth.reserveAttempt(db, config, uKey, config.lockAfterFails);
     const ip = await auth.reserveAttempt(db, config, iKey, auth.IP_LOCK_AFTER_FAILS);
     if (u.locked || ip.locked) {
-      if (!u.locked) await auth.releaseAttempt(db, uKey);
+      if (!u.locked && !isSuper) await auth.releaseAttempt(db, uKey);
       if (!ip.locked) await auth.releaseAttempt(db, iKey);
       return fail(lockedMessage(Math.max(u.ms || 0, ip.ms || 0)), 429);
     }
@@ -96,7 +100,7 @@ function authRouter({ config, db }) {
       : await auth.dummyCompare(config, password);
 
     if (!ok) {
-      const nowLocked = await auth.failAttempt(db, config, uKey, config.lockAfterFails);
+      const nowLocked = isSuper ? false : await auth.failAttempt(db, config, uKey, config.lockAfterFails);
       const ipLocked = await auth.failAttempt(db, config, iKey, auth.IP_LOCK_AFTER_FAILS);
       await audit(db, { userId: user ? user.id : null, action: 'login_failed', details: username, ip: req.ip });
       if (nowLocked || ipLocked) return fail(lockedMessage(config.lockMs), 429);
@@ -104,11 +108,11 @@ function authRouter({ config, db }) {
     }
 
     // انقفل أثناء التحقق (محاولات خاطئة بنفس اللحظة): حتى الكلمة الصحيحة تنتظر
-    const lockedNow = Math.max(await auth.lockRemainingMs(db, uKey), await auth.lockRemainingMs(db, iKey));
+    const lockedNow = Math.max(isSuper ? 0 : await auth.lockRemainingMs(db, uKey), await auth.lockRemainingMs(db, iKey));
     if (lockedNow > 0) return fail(lockedMessage(lockedNow), 429);
     await auth.releaseAttempt(db, iKey);
+    if (!isSuper) await auth.clearFailures(db, uKey);
 
-    await auth.clearFailures(db, uKey);
     await startSession(req, user.id);
     await audit(db, { userId: user.id, action: 'login', ip: req.ip });
     res.redirect(auth.homeFor(user));

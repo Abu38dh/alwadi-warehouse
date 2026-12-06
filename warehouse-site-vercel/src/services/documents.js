@@ -37,7 +37,8 @@ const PROBLEM_LABELS = {
   customer_number_missing: 'رقم العميل غير مقروء في المستند',
   customer_number_conflict: 'في المستند أكثر من رقم عميل',
   doc_no_missing: 'رقم المستند غير مقروء',
-  doc_no_conflict: 'في المستند أكثر من رقم مستند'
+  doc_no_conflict: 'في المستند أكثر من رقم مستند',
+  file_too_large: 'ملف الفسح أكبر من حد الموقع — افتحه من قروب المستودع في واتساب'
 };
 
 class IngestError extends Error {
@@ -106,14 +107,24 @@ function looksLikePdf(buf) {
  * @returns {{status: 200|201, body: object}}
  * @throws {IngestError} عند ملف أو بيانات غير مقبولة
  */
-async function ingestDocument(db, config, { pdfBuffer, meta }) {
-  if (!looksLikePdf(pdfBuffer)) throw new IngestError(400, 'not_pdf', 'الملف ليس PDF صالحاً');
-  if (pdfBuffer.length > config.maxPdfBytes) throw new IngestError(413, 'too_large', 'حجم الملف أكبر من المسموح');
+async function ingestDocument(db, config, { pdfBuffer, meta, fileOmitted = false }) {
   if (!meta || typeof meta !== 'object' || Array.isArray(meta)) throw new IngestError(400, 'invalid_meta', 'بيانات المستند غير صحيحة');
-
-  const sha = sha256(pdfBuffer);
-  if (meta.sha256 && String(meta.sha256).toLowerCase() !== sha) {
-    throw new IngestError(400, 'sha_mismatch', 'بصمة الملف لا تطابق الملف المستلم');
+  // فسح ملفه أكبر من حد الموقع: يتسجّل بدون الملف (بصمته من البرنامج) حتى يظهر للمستودع ويتابعونه،
+  // والملف نفسه في قروب المستودع وعلى جهاز البرنامج
+  let sha;
+  let fileSize;
+  if (fileOmitted) {
+    sha = String(meta.sha256 || '').toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(sha)) throw new IngestError(400, 'invalid_meta', 'بصمة الملف مطلوبة');
+    fileSize = Math.max(0, Math.min(Number(meta.size) || 0, 2 ** 31));
+  } else {
+    if (!looksLikePdf(pdfBuffer)) throw new IngestError(400, 'not_pdf', 'الملف ليس PDF صالحاً');
+    if (pdfBuffer.length > config.maxPdfBytes) throw new IngestError(413, 'too_large', 'حجم الملف أكبر من المسموح');
+    sha = sha256(pdfBuffer);
+    if (meta.sha256 && String(meta.sha256).toLowerCase() !== sha) {
+      throw new IngestError(400, 'sha_mismatch', 'بصمة الملف لا تطابق الملف المستلم');
+    }
+    fileSize = pdfBuffer.length;
   }
   const docType = cleanText(meta.doc_type, 30);
   if (!ACCEPTED_DOC_TYPES.has(docType)) throw new IngestError(422, 'doc_type_not_accepted', 'نوع المستند غير مقبول في المستودع');
@@ -136,15 +147,15 @@ async function ingestDocument(db, config, { pdfBuffer, meta }) {
     // فرع الجهاز اللي طبع المستند (المستندات من أجهزة الجهاز الرئيسي نفسه = فرعه)
     branch: branchName(cleanText(meta.branch, 40)) || await mainBranchName(db),
     source_file_name: cleanText(meta.file_name, 200),
-    meta_problems: JSON.stringify(cleanProblems(meta.meta_problems)),
+    meta_problems: JSON.stringify(fileOmitted ? [...new Set([...cleanProblems(meta.meta_problems), 'file_too_large'])] : cleanProblems(meta.meta_problems)),
     // عدد الأصناف ومجموع الكميات (اختياري — من البرنامج لو قرا جدول الأصناف)
     items_count: cleanCount(meta.items_count, 10000),
     items_qty: cleanCount(meta.items_qty, 10000000, true)
   };
 
-  // الملف أولاً (داخل القاعدة) ثم التسجيل — لا يوجد سجل بدون ملف
-  const relPath = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}/${sha}.pdf`;
-  await storage.putFile(db, relPath, pdfBuffer);
+  // الملف أولاً (داخل القاعدة) ثم التسجيل. الملف الكبير المحذوف: صف بدون مسار (للبصمة ومنع التكرار فقط)
+  const relPath = fileOmitted ? '' : `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}/${sha}.pdf`;
+  if (!fileOmitted) await storage.putFile(db, relPath, pdfBuffer);
 
   const result = await db.transaction(async (tx) => {
     const existingDoc = fields.doc_no ? await tx.prepare('SELECT id FROM documents WHERE doc_no = ?').get(fields.doc_no) : null;
@@ -152,7 +163,7 @@ async function ingestDocument(db, config, { pdfBuffer, meta }) {
       // نفس رقم المستند بملف مختلف: نسخة جديدة، ولا تتغير الحالة ولا يُحذف شيء
       const version = (await tx.prepare('SELECT COALESCE(MAX(version), 0) + 1 AS v FROM document_files WHERE document_id = ?').get(existingDoc.id)).v;
       await tx.prepare('INSERT INTO document_files (document_id, path, sha256, size, version, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(existingDoc.id, relPath, sha, pdfBuffer.length, version, nowIso);
+        .run(existingDoc.id, relPath, sha, fileSize, version, nowIso);
       await tx.prepare('UPDATE documents SET modified_flag = 1 WHERE id = ?').run(existingDoc.id);
       await tx.prepare("INSERT INTO document_events (document_id, type, text, created_at) VALUES (?, 'modified', ?, ?)")
         .run(existingDoc.id, `وصلت نسخة معدّلة من المستند (النسخة ${version})`, nowIso);
@@ -179,7 +190,7 @@ async function ingestDocument(db, config, { pdfBuffer, meta }) {
       fields.meta_problems, nowIso, fields.source_device, fields.source_file_name, fields.sent_at, fields.branch, nowIso, fields.items_count, fields.items_qty);
     const id = Number(info.lastInsertRowid);
     await tx.prepare('INSERT INTO document_files (document_id, path, sha256, size, version, created_at) VALUES (?, ?, ?, ?, 1, ?)')
-      .run(id, relPath, sha, pdfBuffer.length, nowIso);
+      .run(id, relPath, sha, fileSize, nowIso);
     const eventInfo = await tx.prepare("INSERT INTO document_events (document_id, type, to_status, text, created_at) VALUES (?, 'received', 'received', ?, ?)")
       .run(id, 'وصل المستند للمستودع', nowIso);
     await notifications.enqueueForEvent(tx, { docId: id, eventType: 'received', eventId: Number(eventInfo.lastInsertRowid) });
@@ -409,8 +420,9 @@ async function getEvents(db, documentId) {
   `).all(documentId);
 }
 
+/** ملفات المستند المحفوظة فعلاً (صف الفسح الكبير بدون ملف ما ينحسب — ما فيه شي يُفتح) */
 async function getFiles(db, documentId) {
-  return db.prepare('SELECT * FROM document_files WHERE document_id = ? ORDER BY version DESC').all(documentId);
+  return db.prepare("SELECT * FROM document_files WHERE document_id = ? AND path != '' ORDER BY version DESC").all(documentId);
 }
 
 /** محتوى ملف الفسح (Buffer) من القاعدة، أو null */

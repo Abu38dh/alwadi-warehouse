@@ -115,7 +115,7 @@ function createApp({ config, db }) {
   app.locals.sessionStore = sessions.store;
   app.use(sessions.middleware);
   app.use(express.urlencoded({ extended: false, limit: '20kb' }));
-  app.use(auth.loadUser(db));
+  app.use(auth.loadUser(db, config));
   app.use(auth.csrfProtection);
 
   // أعداد القائمة (الجديدة / الجاهزة) لصفحات المستخدم المسجّل

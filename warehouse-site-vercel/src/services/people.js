@@ -26,8 +26,17 @@ const branchLabel = (b) => (b ? ` في فرع ${b}` : '');
 
 // ---------- المستخدمون ----------
 
-async function listUsers(db) {
-  return db.prepare('SELECT id, username, full_name, role, active, branch, created_at FROM users ORDER BY active DESC, role ASC, branch ASC, full_name ASC').all();
+/** قائمة حسابات الدخول للإدارة. حساب المالك (excludeUsername) ما يظهر فيها أبداً */
+async function listUsers(db, { excludeUsername = '' } = {}) {
+  const ex = String(excludeUsername || '').trim().toLowerCase();
+  return db.prepare(`SELECT id, username, full_name, role, active, branch, created_at FROM users
+    WHERE (? = '' OR LOWER(username) != ?) ORDER BY active DESC, role ASC, branch ASC, full_name ASC`).all(ex, ex);
+}
+
+/** حساب محمي (المالك): يُعامَل كأنه غير موجود عند أي محاولة تعديل من الإدارة */
+function isProtectedTarget(target, protectedUsername) {
+  const p = String(protectedUsername || '').trim().toLowerCase();
+  return !!p && target && String(target.username || '').trim().toLowerCase() === p;
 }
 
 async function activeAdminCount(db) {
@@ -56,13 +65,13 @@ async function createUser(db, config, { username, fullName, role, password, bran
 }
 
 /** تعديل الاسم والدور والفرع والتفعيل. لازم يبقى حساب إدارة فعّال واحد على الأقل، وما أحد يوقف حسابه بنفسه */
-async function updateUser(db, { id, fullName, role, active, actingUserId, branch }) {
+async function updateUser(db, { id, fullName, role, active, actingUserId, branch, protectedUsername = '' }) {
   const name = cleanName(fullName);
   if (!name) throw new PeopleError('اكتب الاسم.');
   if (!ROLES.includes(role)) throw new PeopleError('اختر الدور.');
   return db.transaction(async (tx) => {
-    const target = await tx.prepare('SELECT id, role, active, branch FROM users WHERE id = ?').get(id);
-    if (!target) throw new PeopleError('المستخدم غير موجود.');
+    const target = await tx.prepare('SELECT id, username, role, active, branch FROM users WHERE id = ?').get(id);
+    if (!target || isProtectedTarget(target, protectedUsername)) throw new PeopleError('المستخدم غير موجود.');
     if (id === actingUserId && !active) throw new PeopleError('ما تقدر توقف حسابك أنت.');
     const losesAdmin = target.role === 'admin' && target.active && (role !== 'admin' || !active);
     if (losesAdmin && await activeAdminCount(tx) <= 1) throw new PeopleError('لازم يبقى حساب إدارة واحد فعّال على الأقل.');
@@ -74,10 +83,11 @@ async function updateUser(db, { id, fullName, role, active, actingUserId, branch
   });
 }
 
-async function setPassword(db, config, { id, password }) {
+async function setPassword(db, config, { id, password, protectedUsername = '' }) {
   const passwordError = auth.validateNewPassword(config, password);
   if (passwordError) throw new PeopleError(passwordError);
-  if (!(await db.prepare('SELECT 1 AS x FROM users WHERE id = ?').get(id))) throw new PeopleError('المستخدم غير موجود.');
+  const target = await db.prepare('SELECT id, username FROM users WHERE id = ?').get(id);
+  if (!target || isProtectedTarget(target, protectedUsername)) throw new PeopleError('المستخدم غير موجود.');
   const hash = await auth.hashPassword(config, password);
   await db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, id);
 }

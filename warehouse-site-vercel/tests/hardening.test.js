@@ -3,8 +3,9 @@
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { startSite, setupAdmin, browser } = require('./helpers');
+const { startSite, setupAdmin, browser, ADMIN, newKey, upload, fakePdf, clearanceMeta, sha256 } = require('./helpers');
 const auth = require('../src/auth');
+const people = require('../src/services/people');
 const branches = require('../src/services/branches');
 const remote = require('../src/services/remote-engine');
 
@@ -19,7 +20,8 @@ test('الدخول: 30 محاولة بنفس اللحظة، بس 5 تنفحص ك
     const res = await Promise.all(tries.map(({ b, csrf }, i) => b.postRaw('/login', { username: 'victim', password: 'wrong' + i, _csrf: csrf })));
     const checked = res.filter(r => r.status === 401).length;
     assert.ok(checked <= 5, `انفحصت ${checked} كلمة (الحد 5)`);
-    assert.ok(await auth.lockRemainingMs(site.db, auth.userKey('victim')) > 0, 'الحساب مقفل');
+    const lockedRow = await site.db.prepare("SELECT 1 AS x FROM login_throttle WHERE key LIKE 'u:victim|%' AND locked_until > ?").get(Date.now());
+    assert.ok(lockedRow, 'الحساب مقفل (للاسم + عنوان المحاوِل)');
 
     // الدخول الصحيح من نفس المكان ما ينحسب على العنوان (موظفين كثير ورا نفس النت)
     site.db.prepare("DELETE FROM login_throttle").run();
@@ -28,6 +30,78 @@ test('الدخول: 30 محاولة بنفس اللحظة، بس 5 تنفحص ك
       const csrf = await b.csrf('/login');
       assert.equal((await b.postRaw('/login', { username: 'victim', password: 'right-password-1', _csrf: csrf })).status, 302, `دخول ${i + 1}`);
     }
+  } finally { await site.close(); }
+});
+
+test('حساب المالك (superadmin): مخفي عن الإدارة، ما ينعدّل ولا ينقفل دخوله', async () => {
+  const site = await startSite({ superadminUsername: 'owner' });
+  try {
+    const admin = await setupAdmin(site);
+    // ننشئ حساب المالك مباشرة في القاعدة (دوره "admin" عادي، والتمييز بالاسم فقط)
+    const hash = await auth.hashPassword(site.config, 'owner-secret-1');
+    const info = site.db.prepare("INSERT INTO users (username, password_hash, full_name, role, active, created_at) VALUES ('owner', ?, 'المالك', 'admin', 1, ?)").run(hash, new Date().toISOString());
+    const ownerId = Number(info.lastInsertRowid);
+
+    // ما يظهر في قائمة حسابات الدخول
+    const listed = await people.listUsers(site.db, { excludeUsername: site.config.superadminUsername });
+    assert.ok(!listed.some(u => u.username === 'owner'), 'حساب المالك مخفي من القائمة');
+    assert.ok(!(await admin.html('/admin/users')).includes('owner'), 'ما يظهر في صفحة الإدارة');
+
+    // الإدارة ما تقدر تعدّله ولا تغيّر كلمته (كأنه غير موجود)
+    await assert.rejects(people.updateUser(site.db, { id: ownerId, fullName: 'x', role: 'warehouse', active: false, actingUserId: 1, protectedUsername: 'owner' }), /غير موجود/);
+    await assert.rejects(people.setPassword(site.db, site.config, { id: ownerId, password: 'hacked-123', protectedUsername: 'owner' }), /غير موجود/);
+
+    // الدخول ما ينقفل: 8 محاولات خاطئة ثم الكلمة الصحيحة تنجح (الحد الطبيعي 5)
+    const b = browser(site.base);
+    for (let i = 0; i < 8; i++) assert.equal((await b.post('/login', { username: 'owner', password: 'bad' + i })).status, 401, `محاولة ${i}`);
+    assert.equal((await b.post('/login', { username: 'owner', password: 'owner-secret-1' })).headers.get('location'), '/documents', 'المالك يدخل ولو بعد محاولات كثيرة');
+
+    // لكن حد العنوان يبقى: تجربة كلمات مرور بلا حد من نفس المكان تنقفل (حماية من التخمين)
+    const g = browser(site.base);
+    let lockedAt = 0;
+    for (let i = 0; i < 30 && !lockedAt; i++) if ((await g.post('/login', { username: 'owner', password: 'guess' + i })).status === 429) lockedAt = i + 1;
+    assert.ok(lockedAt > 0 && lockedAt <= 21, `التخمين من نفس العنوان انقفل (عند المحاولة ${lockedAt})`);
+  } finally { await site.close(); }
+});
+
+test('قفل الدخول مربوط بعنوان المحاوِل: محاولات من مكان ثاني ما تقفل المدير من مكانه', async () => {
+  const site = await startSite();
+  try {
+    await setupAdmin(site);
+    // محاوِل من عنوان آخر يقفل (admin, عنوانه) — نحاكيه بإدخال صف قفل مباشر لعنوان مختلف
+    const attackerKey = auth.userKey('admin', '203.0.113.9');
+    site.db.prepare('INSERT INTO login_throttle (key, fails, locked_until, updated_at) VALUES (?, 0, ?, ?)').run(attackerKey, Date.now() + 15 * 60000, Date.now());
+    // المدير من عنوانه (127.0.0.1 في الاختبار) يدخل عادي
+    const b = browser(site.base);
+    assert.equal((await b.post('/login', { username: 'admin', password: ADMIN.password })).headers.get('location'), '/documents', 'المدير ما تأثر بقفل عنوان ثاني');
+  } finally { await site.close(); }
+});
+
+test('فسح ملفه أكبر من حد الموقع: ينسجّل بدون الملف ويظهر للمستودع بتنبيه، وبدون تكرار', async () => {
+  const site = await startSite({ maxPdfBytes: 150 });
+  try {
+    const admin = await setupAdmin(site);
+    const key = await newKey(admin);
+    const pdf = fakePdf('big-clearance');
+    assert.ok(pdf.length > 150);
+    // الرفع العادي: كبير
+    assert.equal((await upload(site, key, pdf, clearanceMeta(pdf))).status, 413);
+    // التسجيل بدون الملف
+    const meta = { ...clearanceMeta(pdf), size: pdf.length, pdf_omitted: 'too_large' };
+    const r = await upload(site, key, null, meta);
+    assert.equal(r.status, 201);
+    const body = await r.json();
+    assert.equal(body.sha256, sha256(pdf), 'البصمة ترجع للبرنامج (تأكيد الاستلام)');
+    // يظهر في الموقع بالتنبيه، وبدون زر فتح الملف
+    const html = await admin.html(`/documents/${body.id}`);
+    assert.match(html, /أكبر من حد الموقع/);
+    assert.ok(!html.includes(`/documents/${body.id}/view`), 'ما فيه ملف يُفتح');
+    // نفس الفسح مرة ثانية: موجود مسبقاً
+    const again = await upload(site, key, null, meta);
+    assert.equal(again.status, 200);
+    assert.equal((await again.json()).duplicate, true);
+    // بدون ملف وبدون العلامة: مرفوض
+    assert.equal((await upload(site, key, null, clearanceMeta(pdf))).status, 400);
   } finally { await site.close(); }
 });
 

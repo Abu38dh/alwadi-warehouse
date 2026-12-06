@@ -1326,6 +1326,7 @@ function cleanSessionAuthDirectory() {
 
 let reconnectAttempts = 0;
 const MAX_RECONNECT_ATTEMPTS = 10;
+let lastReconnectCodeLogAt = 0;
 
 // إعادة تشغيل اتصال واتساب واحدة في كل مرة (زر "ربط جهاز جديد" وإعادة الاتصال التلقائية لا يفتحان اتصالين)
 let waRestartChain = Promise.resolve();
@@ -1457,8 +1458,13 @@ function getWhatsAppClient() {
     });
 
     // انقطاع مؤقت (إنترنت مثلاً): الاتصال يعود تلقائياً، والمستندات تنتظر بدل أن تُحاول الإرسال الآن
-    on('reconnecting', () => {
+    on('reconnecting', (code) => {
       if (isWhatsAppReady) console.warn('⚠ انقطع اتصال واتساب مؤقتاً، جاري إعادة الاتصال تلقائياً... (المستندات تنتظر ولن تضيع)');
+      else if (code && code !== 515 && Date.now() - lastReconnectCodeLogAt > 60000) { // 515 = طبيعي بعد مسح الباركود
+        // قبل الاتصال (مثلاً بانتظار الباركود): خوادم واتساب ترفض الاتصال — يُسجَّل مرة في الدقيقة بدل ما يتكرر بصمت
+        lastReconnectCodeLogAt = Date.now();
+        console.warn(`⚠ خوادم واتساب أغلقت الاتصال قبل ما يكتمل (رمز ${code})، جاري إعادة المحاولة...`);
+      }
       markWhatsAppDown();
       isReconnecting = true;
       broadcastSseEvent('wa_status', { status: 'reconnecting' });
@@ -1602,7 +1608,72 @@ function isNotReadyError(err) {
   return !!(err && err.code === 'WA_NOT_READY') || !isWhatsAppReady || !client;
 }
 
-async function confirmGroupChat(group, customerNumber, { warehouse = false } = {}) {
+/**
+ * خطأ من واتساب معناه "القروب غير موجود أو الحساب ليس عضواً" (مقابل خطأ مؤقت مثل مهلة أو انشغال).
+ * خطأ مؤقت => المستند ينتظر ويُعاد المحاولة؛ خطأ "القروب راح" => مراجعة.
+ */
+function isGroupGoneError(err) {
+  const code = err && err.output && err.output.statusCode;
+  if (code === 401 || code === 403 || code === 404) return true;
+  const msg = String((err && err.message) || '').toLowerCase();
+  return /not-?authorized|item-not-found|forbidden|not a participant|no longer|does not exist/.test(msg);
+}
+
+// ---------- ربط كل عميل بقروبه (حماية من قروب جديد بنفس الرقم يخطف مستندات العميل) ----------
+// أول مرة نرسل لرقم عميل: يُحفظ معرّف قروبه. لو طلع لنفس الرقم قروب ثاني (معرّف مختلف) بعدها:
+// لا إرسال تلقائي — يُنقل للمراجعة حتى يؤكّده المستخدم يدوياً (زر إعادة الإرسال = موافقة وتحديث الربط).
+const CUSTOMER_GROUPS_FILE = path.join(DATA_DIR, 'customer-groups.json');
+const MAX_CUSTOMER_GROUPS = 20000;
+let approvedGroups = null;
+
+function loadApprovedGroups() {
+  if (approvedGroups) return approvedGroups;
+  try {
+    const data = JSON.parse(fs.readFileSync(CUSTOMER_GROUPS_FILE, 'utf8'));
+    approvedGroups = data && data.groups && typeof data.groups === 'object' ? data : { groups: {} };
+  } catch (_) { approvedGroups = { groups: {} }; }
+  return approvedGroups;
+}
+
+function saveApprovedGroups() {
+  try {
+    const store = loadApprovedGroups();
+    const keys = Object.keys(store.groups);
+    if (keys.length > MAX_CUSTOMER_GROUPS) for (const k of keys.slice(0, keys.length - MAX_CUSTOMER_GROUPS)) delete store.groups[k];
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = `${CUSTOMER_GROUPS_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(store), 'utf8');
+    fs.renameSync(tmp, CUSTOMER_GROUPS_FILE);
+  } catch (_) {}
+}
+
+/**
+ * قفل قروب العميل: أول قروب نرسل له يُحفظ. القروب نفسه لاحقاً => مسموح. قروب مختلف بنفس الرقم:
+ * بموافقة يدوية (إعادة إرسال) => يُحدَّث ويُرسل؛ تلقائياً => يُرفض ويروح للمراجعة.
+ * @returns {{ok:true} | {ok:false, changed:true, reason:string}}
+ */
+function checkCustomerGroupLock(customerNumber, chatId, chatName, trustChange) {
+  const key = groupMatcher.canonicalCustomerNumber(customerNumber);
+  if (!key || !chatId) return { ok: true };
+  const store = loadApprovedGroups();
+  const recorded = store.groups[key];
+  if (!recorded) {
+    store.groups[key] = chatId;
+    saveApprovedGroups();
+    console.log(`➕ تم ربط العميل [${customerNumber}] بقروبه "${chatName}" لأول مرة.`);
+    return { ok: true };
+  }
+  if (recorded === chatId) return { ok: true };
+  if (trustChange) {
+    store.groups[key] = chatId;
+    saveApprovedGroups();
+    console.log(`🔁 تم تحديث قروب العميل [${customerNumber}] إلى "${chatName}" بموافقة يدوية.`);
+    return { ok: true };
+  }
+  return { ok: false, changed: true, reason: `قروب العميل [${customerNumber}] تغيّر عن آخر مرة (قروب جديد بنفس الرقم: "${chatName}"). للأمان لم يُرسل تلقائياً — راجعه، ولإرساله اضغط "إعادة الإرسال".` };
+}
+
+async function confirmGroupChat(group, customerNumber, { warehouse = false, trustChange = false } = {}) {
   // احتياط إضافي: قروب المستودع داخلي ولا يُرسل له أي شيء موجَّه للعميل
   if (!warehouse && (isWarehouseNumber(customerNumber) || (group && isWarehouseNumber(group.number)))) {
     return { ok: false, reason: `الرقم [${customerNumber}] رقم قروب مستودع وليس رقم عميل — لم يتم الإرسال` };
@@ -1613,6 +1684,11 @@ async function confirmGroupChat(group, customerNumber, { warehouse = false } = {
   } catch (err) {
     // واتساب انقطع أثناء التحقق: ليس معناه أن القروب غير موجود
     if (isNotReadyError(err)) return { ok: false, notReady: true, reason: NOT_READY_REASON };
+    // خطأ مؤقت (واتساب مشغول/مهلة) وليس "القروب راح": المستند ينتظر ويُعاد المحاولة بدل المراجعة الخاطئة
+    if (!isGroupGoneError(err)) {
+      return { ok: false, transient: true, reason: `تعذّر التحقق من قروب العميل [${customerNumber}] مؤقتاً (واتساب مشغول) — المستند ينتظر وسيُعاد المحاولة تلقائياً` };
+    }
+    // غير ذلك (404/403...): القروب غير موجود أو الحساب ليس عضواً => يكمل للأسفل (مراجعة)
   }
 
   if (!chat || !chat.isGroup || !chat.id || chat.id._serialized !== group.id) {
@@ -1623,6 +1699,11 @@ async function confirmGroupChat(group, customerNumber, { warehouse = false } = {
   const recheck = groupMatcher.findGroupForCustomer(fresh, customerNumber);
   if (recheck.status !== 'match') {
     return { ok: false, reason: `اسم القروب تغيّر إلى "${chat.name || ''}" ولم يعد فيه ${warehouse ? 'رقم المستودع' : 'رقم العميل'} [${customerNumber}]` };
+  }
+  // قفل قروب العميل: قروب جديد بنفس الرقم ما يُرسل تلقائياً (قروبات المستودع مستثناة)
+  if (!warehouse) {
+    const lock = checkCustomerGroupLock(customerNumber, chat.id._serialized, chat.name || '', trustChange);
+    if (!lock.ok) return { ok: false, changed: true, reason: lock.reason };
   }
   return { ok: true, chat };
 }
@@ -1658,7 +1739,7 @@ async function resolvePhoneChatId(rawPhone) {
  *  - إذا كان رقم التجربة مفعلاً تكون الوجهة رقم التجربة
  * @returns {Promise<{ok, chatId, destLabel, groupName, groupReason, reason, isTest}>}
  */
-async function planDelivery(customerNumber) {
+async function planDelivery(customerNumber, { trustChange = false } = {}) {
   // رقم قروب مستودع: ما يُعامل كعميل أبداً (حتى لو انكتب في فاتورة بالغلط)
   if (isWarehouseNumber(customerNumber)) {
     const reason = `الرقم [${customerNumber}] رقم قروب مستودع وليس رقم عميل — لم يتم الإرسال`;
@@ -1668,15 +1749,23 @@ async function planDelivery(customerNumber) {
   let groupReason = groupMatcher.describeResolution(resolution, customerNumber);
   let groupChat = null;
 
+  // تعذّر تحميل قائمة القروبات (مهلة/انشغال واتساب): المستند ينتظر ويُعاد المحاولة، لا مراجعة خاطئة
+  if (resolution.status === 'unavailable') {
+    const reason = `تعذّر تحميل قائمة قروبات واتساب مؤقتاً — المستند ينتظر وسيُرسل تلقائياً للعميل [${customerNumber}] عند توفرها`;
+    return { ok: false, notReady: true, reason, groupReason: reason, destLabel: '-', isTest: false };
+  }
+
   // انقطع واتساب أثناء البحث (لم تُحدَّث القائمة): لا نحكم أن القروب غير موجود، المستند ينتظر
   if (!isWhatsAppReady && resolution.status !== 'match' && resolution.status !== 'invalid_customer') {
     return { ok: false, notReady: true, reason: NOT_READY_REASON, groupReason: NOT_READY_REASON, destLabel: '-', isTest: false };
   }
 
   if (resolution.status === 'match') {
-    const confirmed = await confirmGroupChat(resolution.group, customerNumber);
-    if (confirmed.notReady) {
-      return { ok: false, notReady: true, reason: NOT_READY_REASON, groupReason: NOT_READY_REASON, destLabel: '-', isTest: false };
+    const confirmed = await confirmGroupChat(resolution.group, customerNumber, { trustChange });
+    // انقطاع واتساب أو خطأ مؤقت في التحقق: المستند ينتظر ويُعاد المحاولة (مو مراجعة)
+    if (confirmed.notReady || confirmed.transient) {
+      const reason = confirmed.reason || NOT_READY_REASON;
+      return { ok: false, notReady: true, reason, groupReason: reason, destLabel: '-', isTest: false };
     }
     if (confirmed.ok) groupChat = confirmed.chat;
     else groupReason = confirmed.reason;
@@ -3036,7 +3125,8 @@ async function retryDocumentSendingInner(filePath, overrideCustomerNumber = null
   }
 
   getWhatsAppClient();
-  const plan = await planDelivery(customerNumber);
+  // إعادة إرسال يدوية من الإدارة = موافقة: لو تغيّر قروب العميل، يُحدَّث الربط ويُرسل
+  const plan = await planDelivery(customerNumber, { trustChange: true });
   if (plan.notReady) {
     return { success: false, reason: 'خدمة واتساب غير متصلة حالياً — حاول بعد عودة الاتصال' };
   }
@@ -4384,8 +4474,10 @@ module.exports = {
       if (media) MessageMedia = media;
     },
     setGroups(groups) { allGroups = groups || []; rebuildGroupIndex(); },
-    planDelivery: (n) => planDelivery(n),
+    planDelivery: (n, opts) => planDelivery(n, opts),
     customerGroupCount: () => (groupIndex ? groupIndex.valid.length : 0),
+    resetCustomerGroups() { approvedGroups = { groups: {} }; try { fs.unlinkSync(CUSTOMER_GROUPS_FILE); } catch (_) {} },
+    approvedGroupOf: (n) => loadApprovedGroups().groups[groupMatcher.canonicalCustomerNumber(n)] || null,
     queue,
     messageQueue,
     processedRegistry,

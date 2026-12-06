@@ -24,6 +24,8 @@ inovces/warehouse-outbox/
 inovces/processed_history.json
 inovces/customer-activity*.json
 inovces/customers-list.json
+inovces/customer-groups.json
+inovces/site-relay-pending.json
 
 # فواتير عملاء حقيقية
 inovces/pdfssssssssss/

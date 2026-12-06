@@ -73,6 +73,7 @@ async function startFakeSite({ apiKey = 'main-key', pairCode = 'ABCDEFGH', branc
         if (!d) return reply(401, { ok: false });
         if (url.pathname === '/api/relay/hello') return reply(200, { ok: true, name: d.name, branch: d.branch });
         if (url.pathname === '/api/relay/upload') {
+          if (s.uploadReject) return reply(s.uploadReject, { ok: false, error: 'rejected' });
           const form = await new Response(raw, { headers: { 'content-type': req.headers['content-type'] } }).formData();
           const buf = Buffer.from(await form.get('pdf').arrayBuffer());
           const meta = JSON.parse(form.get('meta'));
@@ -227,6 +228,46 @@ test('الإدارة أوقفت الجهاز: يوقف الرفع ويطلب ر�
     assert.ok(await waitFor(() => c.unlinked));
     assert.equal(site.s.jobs.length, 0);
     assert.equal(fs.readdirSync(c.outboxDir).filter(f => f.endsWith('.pdf')).length, 1, 'المستند ما ضاع');
+  } finally { await c.stop(); await site.close(); }
+});
+
+test('ملف يرفضه الموقع نهائياً (كبير/ليس PDF): ينتقل لمجلد "مرفوض" وما يعطّل اللي بعده', async () => {
+  const site = await startFakeSite();
+  const c = newClient(site);
+  try {
+    await c.pair('ABCDEFGH', site.url);
+    const reviews = [];
+    c.onReview = (f, reason) => reviews.push([f, reason]);
+    fs.mkdirSync(c.outboxDir, { recursive: true });
+    site.s.uploadReject = 413; // الموقع يرفض أي رفع (كبير)
+    fs.writeFileSync(path.join(c.outboxDir, 'Print_big.pdf'), pdf('big'));
+    c.start();
+    assert.ok(await waitFor(() => fs.existsSync(path.join(c.rejectedDir, 'Print_big.pdf'))), 'انتقل لمجلد مرفوض');
+    assert.equal(fs.readdirSync(c.outboxDir).filter(f => f.endsWith('.pdf')).length, 0, 'طلع من الصادر');
+    assert.ok(reviews.some(([f]) => f === 'Print_big.pdf'), 'انبّه المستخدم');
+
+    // الملف اللي بعده ينرفع عادي (ما تعطّل الطابور)
+    site.s.uploadReject = 0;
+    fs.writeFileSync(path.join(c.outboxDir, 'Print_ok.pdf'), pdf('ok'));
+    assert.ok(await waitFor(() => site.s.jobs.length === 1), 'اللي بعده انرفع');
+  } finally { await c.stop(); await site.close(); }
+});
+
+test('المهمة اختفت من الموقع (404): تنحذف النسخة المحلية وما يُعاد رفعها', async () => {
+  const site = await startFakeSite();
+  const c = newClient(site);
+  try {
+    await c.pair('ABCDEFGH', site.url);
+    fs.mkdirSync(c.outboxDir, { recursive: true });
+    fs.writeFileSync(path.join(c.outboxDir, 'Print_gone.pdf'), pdf('gone'));
+    c.start();
+    assert.ok(await waitFor(() => c.pending.size === 1), 'انرفع ودخل الانتظار');
+    // الموقع نسي المهمة (تنظيف/إعادة تركيب): تختفي
+    site.s.jobs.length = 0;
+    assert.ok(await waitFor(() => fs.readdirSync(c.sentDir).filter(f => f.endsWith('.pdf')).length === 0), 'انحذفت النسخة المحلية');
+    assert.equal(c.pending.size, 0, 'طلعت من الانتظار');
+    await sleep(200);
+    assert.equal(site.s.jobs.length, 0, 'ما انرفعت مرة ثانية');
   } finally { await c.stop(); await site.close(); }
 });
 

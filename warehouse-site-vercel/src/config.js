@@ -56,6 +56,8 @@ function loadConfig(overrides = {}) {
     secureCookies: production || env.SECURE_COOKIES === '1',
     // رمز إنشاء أول حساب إدارة (إلزامي في الإنتاج)
     setupToken: env.SETUP_TOKEN || '',
+    // حساب المالك المخفي: اسم المستخدم هنا يصير superadmin (مخفي عن الإدارة، ما ينقفل دخوله). فاضي = ما فيه
+    superadminUsername: String(env.SUPERADMIN_USERNAME || '').trim().toLowerCase(),
     // فيرسيل يرفض أي طلب أكبر من 4.5 ميقا (والملف يرجع للعارض base64 = أكبر بالثلث)
     maxPdfBytes: 3 * 1024 * 1024,
     sessionIdleMs: 12 * 60 * 60 * 1000,

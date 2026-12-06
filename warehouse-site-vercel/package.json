@@ -10,7 +10,7 @@
   },
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test tests/site.test.js tests/workflow.test.js tests/dashboard.test.js tests/names.test.js tests/notifications.test.js tests/branches.test.js tests/branch-scoping.test.js tests/reports.test.js tests/improvements.test.js tests/audit-fixes.test.js tests/customers-report.test.js tests/whatsapp-remote.test.js"
+    "test": "node --test tests/site.test.js tests/workflow.test.js tests/dashboard.test.js tests/names.test.js tests/notifications.test.js tests/branches.test.js tests/branch-scoping.test.js tests/reports.test.js tests/improvements.test.js tests/audit-fixes.test.js tests/customers-report.test.js tests/whatsapp-remote.test.js tests/hardening.test.js"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",

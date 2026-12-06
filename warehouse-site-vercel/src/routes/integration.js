@@ -33,13 +33,15 @@ function integrationRouter({ config, db }) {
 
   // استقبال مستند: multipart فيه pdf + meta (JSON). 201 جديد / 200 موجود مسبقاً (نفس الملف)
   router.post('/documents', upload.single('pdf'), async (req, res) => {
-    if (!req.file) return res.status(400).json({ ok: false, error: 'missing_pdf', message: 'ملف الـ PDF مفقود' });
     let meta;
     try { meta = JSON.parse((req.body && req.body.meta) || '{}'); } catch (_) {
       return res.status(400).json({ ok: false, error: 'invalid_meta', message: 'بيانات المستند ليست JSON صحيحاً' });
     }
+    // فسح ملفه أكبر من حد الموقع: البرنامج يسجّله بدون الملف (pdf_omitted) حتى يظهر للمستودع
+    const fileOmitted = !req.file && meta && meta.pdf_omitted === 'too_large';
+    if (!req.file && !fileOmitted) return res.status(400).json({ ok: false, error: 'missing_pdf', message: 'ملف الـ PDF مفقود' });
     try {
-      const result = await ingestDocument(db, config, { pdfBuffer: req.file.buffer, meta });
+      const result = await ingestDocument(db, config, { pdfBuffer: req.file ? req.file.buffer : null, meta, fileOmitted });
       res.status(result.status).json(result.body);
     } catch (err) {
       if (err instanceof IngestError) return res.status(err.status).json({ ok: false, error: err.code, message: err.message });

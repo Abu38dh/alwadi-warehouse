@@ -67,7 +67,8 @@ function installerReady(config) {
 
 /** رابط تحميل ملف الفرع على Blob (يُنشأ أول مرة فقط) */
 async function blobInstallerUrl(db, config, cfg) {
-  const tag = crypto.createHash('sha256').update(`${cfg.siteUrl}\n${cfg.installKey}\n${cfg.branch}`).digest('hex').slice(0, 20);
+  // الرابط الأصلي داخل البصمة: لما ينرفع ملف طابعة جديد، كل فرع ياخذ نسخة جديدة منه (مو المحفوظة من القديم)
+  const tag = crypto.createHash('sha256').update(`${cfg.siteUrl}\n${cfg.installKey}\n${cfg.branch}\n${config.printerInstallerUrl}`).digest('hex').slice(0, 20);
   const cache = (await getSetting(db, BLOB_CACHE_KEY, {})) || {};
   if (cache[tag]) return cache[tag];
   const res = await fetch(config.printerInstallerUrl);

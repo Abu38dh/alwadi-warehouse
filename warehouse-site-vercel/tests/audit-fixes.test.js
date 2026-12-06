@@ -22,7 +22,7 @@ test('الدخول: محاولات خاطئة كثيرة بنفس اللحظة �
     const tries = [];
     for (let i = 0; i < 30; i++) { const b = browser(site.base); tries.push({ b, csrf: await b.csrf('/login') }); }
     await Promise.all(tries.map(({ b, csrf }, i) => b.postRaw('/login', { username: 'victim', password: 'wrong' + i, _csrf: csrf })));
-    assert.ok(await auth.lockRemainingMs(site.db, auth.userKey('victim')) > 0, 'الحساب مقفل');
+    assert.ok(await site.db.prepare("SELECT 1 AS x FROM login_throttle WHERE key LIKE 'u:victim|%' AND locked_until > ?").get(Date.now()), 'الحساب مقفل');
     const b = browser(site.base);
     const csrf = await b.csrf('/login');
     assert.equal((await b.postRaw('/login', { username: 'victim', password: 'right-password-1', _csrf: csrf })).status, 429);

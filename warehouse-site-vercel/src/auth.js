@@ -11,6 +11,18 @@ const session = require('express-session');
 
 const ROLE_LABELS = { admin: 'الإدارة', warehouse: 'مسؤول المستودع' };
 
+/**
+ * حساب المالك (superadmin): يُحدَّد باسم المستخدم في متغير البيئة SUPERADMIN_USERNAME فقط
+ * (ما ينحفظ في القاعدة كدور مختلف، فالحساب يبقى شكله "إدارة" عادي). مزاياه:
+ *  - ما يظهر في صفحة "حسابات الدخول" ولا أحد من الإدارة يقدر يعدّله أو يوقفه أو يغيّر كلمته.
+ *  - الدخول ما ينقفل عليه أبداً مهما تكررت المحاولات الخاطئة.
+ * ملاحظة: حركاته على الفسح تبقى باسمه في سجل المستند (سلامة السجل)، وما فيه صفحة تعرض للإدارة حركات أي أحد.
+ */
+function isSuperUsername(config, username) {
+  const su = config && config.superadminUsername;
+  return !!su && String(username || '').trim().toLowerCase() === su;
+}
+
 // ---------- كلمات المرور ----------
 
 function hashPassword(config, password) {
@@ -114,7 +126,8 @@ function flash(req, type, text, field) {
 
 const IP_LOCK_AFTER_FAILS = 20; // حد أعلى لكل عنوان (تجربة أسماء كثيرة من نفس المكان)
 
-function userKey(username) { return `u:${String(username || '').trim().toLowerCase().slice(0, 64)}`; }
+// القفل مربوط بالاسم + عنوان المحاوِل: محاولات شخص من مكان ثاني ما تقفل حساب المدير من مكانه.
+function userKey(username, ip = '') { return `u:${String(username || '').trim().toLowerCase().slice(0, 48)}|${String(ip || '').slice(0, 45)}`; }
 function ipKey(ip) { return `ip:${String(ip || '').slice(0, 64)}`; }
 
 /** كم باقي على انتهاء القفل (بالملي ثانية)، أو 0 */
@@ -220,16 +233,17 @@ function csrfProtection(req, res, next) {
 
 // ---------- المستخدم الحالي والصلاحيات ----------
 
-function loadUser(db) {
+function loadUser(db, config = {}) {
   return async (req, res, next) => {
     try {
       req.user = null;
       if (req.session && req.session.userId) {
         const user = await db.prepare('SELECT id, username, full_name, role, active, branch FROM users WHERE id = ?').get(req.session.userId);
-        if (user && user.active) req.user = user;
+        if (user && user.active) { user.isSuper = isSuperUsername(config, user.username); req.user = user; }
         else delete req.session.userId; // الحساب أُوقف أو حُذف: تنتهي جلسته فوراً
       }
       res.locals.user = req.user;
+      res.locals.isSuper = !!(req.user && req.user.isSuper);
       res.locals.roleLabel = req.user ? ROLE_LABELS[req.user.role] : '';
       next();
     } catch (err) { next(err); }
@@ -262,6 +276,7 @@ function requireRole(...roles) {
 
 module.exports = {
   ROLE_LABELS,
+  isSuperUsername,
   hashPassword,
   dummyCompare,
   validateNewPassword,

@@ -41,7 +41,7 @@ function adminRouter({ config, db, engine = null }) {
   // ---------- المستخدمون ----------
 
   router.get('/users', async (req, res) => {
-    res.render('admin-users', { title: 'حسابات الدخول', users: await people.listUsers(db), roleLabels: auth.ROLE_LABELS, branchNames: await docs.knownBranches(db) });
+    res.render('admin-users', { title: 'حسابات الدخول', users: await people.listUsers(db, { excludeUsername: config.superadminUsername }), roleLabels: auth.ROLE_LABELS, branchNames: await docs.knownBranches(db) });
   });
 
   router.post('/users', action('/admin/users', async (req) => {
@@ -54,7 +54,7 @@ function adminRouter({ config, db, engine = null }) {
   router.post('/users/:id', action('/admin/users', async (req) => {
     const id = parseId(req.params.id);
     const active = req.body.active === '1';
-    const result = await people.updateUser(db, { id, fullName: req.body.full_name, role: req.body.role, active, actingUserId: req.user.id, branch: req.body.branch });
+    const result = await people.updateUser(db, { id, fullName: req.body.full_name, role: req.body.role, active, actingUserId: req.user.id, branch: req.body.branch, protectedUsername: config.superadminUsername });
     if (result.deactivated) await auth.destroyUserSessions(db, id);
     await audit(db, { userId: req.user.id, action: 'user_updated', details: `#${id} role=${req.body.role} active=${active ? 1 : 0} branch=${req.body.branch === undefined ? '-' : req.body.branch}`, ip: req.ip });
     return 'تم حفظ التعديل.';
@@ -63,7 +63,7 @@ function adminRouter({ config, db, engine = null }) {
   router.post('/users/:id/password', action('/admin/users', async (req) => {
     const id = parseId(req.params.id);
     if (String(req.body.password || '') !== String(req.body.password2 || '')) throw new people.PeopleError('كلمتا المرور غير متطابقتين.');
-    await people.setPassword(db, config, { id, password: req.body.password });
+    await people.setPassword(db, config, { id, password: req.body.password, protectedUsername: config.superadminUsername });
     // صاحب الحساب يطلع من كل الأجهزة ويدخل بالكلمة الجديدة (ما عدا لو الإدارة غيّرت كلمتها هي)
     await auth.destroyUserSessions(db, id, id === req.user.id ? req.sessionID : '');
     await audit(db, { userId: req.user.id, action: 'user_password_reset', details: `#${id}`, ip: req.ip });

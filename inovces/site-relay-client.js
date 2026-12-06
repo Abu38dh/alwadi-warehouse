@@ -21,6 +21,11 @@ class SiteRelayClient {
     this.outboxDir = outboxDir;
     // مجلد مستقل عن طريقة الشبكة المحلية: لو تغيّرت طريقة الربط، ما يُعاد رفع مستند انرفع بالطريقة الثانية
     this.sentDir = path.join(outboxDir, 'تم_الرفع_للموقع');
+    // مستندات رفضها الموقع نهائياً (ليست PDF، أو أكبر من حد الموقع): تُنقل هنا ولا تُعاد (ولا تعطّل ما بعدها)
+    this.rejectedDir = path.join(outboxDir, 'مرفوض');
+    // قائمة المنتظر على القرص: بعد إعادة تشغيل البرنامج نكمّل متابعة نفس المهمة بدل إعادة رفعها (تفادي الإرسال مرتين)
+    this.pendingFile = path.join(outboxDir, 'site-relay-pending.json');
+    this.orphanWarned = false;
     this.deviceName = deviceName;
     this.log = log;
     this.pollMs = pollMs;
@@ -40,6 +45,39 @@ class SiteRelayClient {
       if (c && c.mode === 'site') this.creds = c;
     } catch (_) {}
     this.siteUrl = (this.creds && this.creds.siteUrl) || siteUrl;
+    this.loadPending();
+  }
+
+  /** استرجاع قائمة المنتظر من القرص (المهام اللي انرفعت وما وصلت نتيجتها) */
+  loadPending() {
+    try {
+      const arr = JSON.parse(fs.readFileSync(this.pendingFile, 'utf8'));
+      if (Array.isArray(arr)) {
+        for (const [jobId, info] of arr) {
+          // نحتفظ فقط بالمهام اللي نسختها المحلية لسه موجودة (الباقي وصلت نتيجته واتحذفت)
+          if (info && info.localPath && fs.existsSync(info.localPath)) this.pending.set(jobId, info);
+        }
+      }
+    } catch (_) {}
+  }
+
+  savePending() {
+    try {
+      fs.mkdirSync(this.outboxDir, { recursive: true });
+      const tmp = `${this.pendingFile}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify([...this.pending]), 'utf8');
+      fs.renameSync(tmp, this.pendingFile);
+    } catch (_) {}
+  }
+
+  /** نقل ملف رفضه الموقع نهائياً إلى مجلد "مرفوض" (لا يُحذف حتى تراجعه، ولا يُعاد رفعه) */
+  moveToRejected(fullPath, fileName) {
+    try {
+      fs.mkdirSync(this.rejectedDir, { recursive: true });
+      let dest = path.join(this.rejectedDir, fileName);
+      if (fs.existsSync(dest)) dest = path.join(this.rejectedDir, `${Date.now()}_${fileName}`);
+      fs.renameSync(fullPath, dest);
+    } catch (_) { try { fs.unlinkSync(fullPath); } catch (_) {} }
   }
 
   isPaired() { return !!(this.creds && this.creds.mode === 'site' && this.creds.token && this.creds.deviceId); }
@@ -172,22 +210,14 @@ class SiteRelayClient {
   async processOutbox() {
     if (!this.isPaired() || this.unlinked) return;
     const fresh = this.pdfsIn(this.outboxDir);
-    // ملفات انرفعت قبل وما وصلت نتيجتها (مثلاً انقفل البرنامج): نرفعها مرة ثانية (الموقع يعرفها ويرجع نفس المهمة)
-    const resumed = this.pdfsIn(this.sentDir).filter(f => ![...this.pending.values()].some(p => p.localPath === path.join(this.sentDir, f)));
-    if (fresh.length === 0 && resumed.length === 0) return;
+    this.warnOrphans();
+    if (fresh.length === 0) return;
     if (!(await this.connect())) {
       if (Date.now() - this.lastOfflineLog > 60000) {
         this.lastOfflineLog = Date.now();
-        this.log.warn(`⏳ موقع المستودع غير متاح حالياً (أو ما فيه إنترنت). يوجد (${fresh.length + resumed.length}) مستند بانتظار الإرسال وسيُرسل تلقائياً.`);
+        this.log.warn(`⏳ موقع المستودع غير متاح حالياً (أو ما فيه إنترنت). يوجد (${fresh.length}) مستند بانتظار الإرسال وسيُرسل تلقائياً.`);
       }
       return;
-    }
-    for (const f of resumed) {
-      if (this.stopped) return;
-      const localPath = path.join(this.sentDir, f);
-      const r = await this.upload(localPath, f.replace(/^\d{13}_/, ''));
-      if ((r.status === 200 || r.status === 201) && r.json) this.pending.set(r.json.job_id, { fileName: f, localPath });
-      else if (r.status === 401) { this.unlinked = true; return; }
     }
     for (const fileName of fresh) {
       if (this.stopped) return;
@@ -200,18 +230,34 @@ class SiteRelayClient {
         if (fs.existsSync(localPath)) localPath = path.join(this.sentDir, `${Date.now()}_${fileName}`);
         fs.renameSync(full, localPath);
         this.pending.set(r.json.job_id, { fileName, localPath });
+        this.savePending();
         this.log.log(`📤 تم رفع (${fileName}) لموقع المستودع${r.json.duplicate ? ' (كان مرفوعاً مسبقاً)' : ''}، بانتظار الإرسال من الجهاز الرئيسي...`);
-      } else if (r.status === 422) {
-        try { fs.unlinkSync(full); } catch (_) {}
-        this.log.warn(`⚠ الموقع رفض الملف (${fileName}) لأنه ليس PDF، وتم حذفه.`);
       } else if (r.status === 401) {
         if (!this.unlinked) this.log.error('❌ الموقع رفض هذا الجهاز (موقوف من صفحة "أجهزة المحاسبين")، أو انركّب من جديد على جهاز ثاني بنفس الاسم.');
         this.unlinked = true;
         return;
+      } else if (r.status === 413 || r.status === 400 || r.status === 415 || r.status === 422) {
+        // رفض نهائي (ليس PDF، أو أكبر من حد الموقع): ما يُعاد — يُنقل لمجلد "مرفوض" ويُكمل البقية (ما يعطّل الطابور)
+        const why = r.status === 413 ? 'حجمه أكبر من حد الموقع' : 'ليس ملف PDF صالح';
+        this.moveToRejected(full, fileName);
+        this.log.warn(`⚠ الموقع رفض الملف (${fileName}) لأن ${why}. نُقل إلى مجلد "مرفوض" ولن يُعاد رفعه.`);
+        if (typeof this.onReview === 'function') { try { this.onReview(fileName, `رُفض من الموقع: ${why}`); } catch (_) {} }
+        continue;
       } else {
+        // خطأ مؤقت (مثل 5xx أو انقطاع): يُعاد المحاولة في الدورة الجاية — ما يُنقل ولا يُحذف
         this.log.warn(`⚠ تعذر رفع (${fileName}) (رمز ${r.status})، سيُعاد المحاولة.`);
         return;
       }
+    }
+  }
+
+  /** ملفات في مجلد "تم الرفع" لكنها مو في قائمة المنتظر (مثلاً ضاع ملف القائمة): ما تُعاد رفعها — تنبيه مرة وحدة بس */
+  warnOrphans() {
+    const tracked = new Set([...this.pending.values()].map(p => p.localPath));
+    const orphans = this.pdfsIn(this.sentDir).filter(f => !tracked.has(path.join(this.sentDir, f)));
+    if (orphans.length && !this.orphanWarned) {
+      this.orphanWarned = true;
+      this.log.warn(`ℹ يوجد (${orphans.length}) مستند رُفع سابقاً للموقع وما وصلت نتيجته (في مجلد "تم_الرفع_للموقع"). تأكد منه في الجهاز الرئيسي — ما يُعاد رفعه تلقائياً حتى لا يُرسل للعميل مرتين.`);
     }
   }
 
@@ -221,7 +267,15 @@ class SiteRelayClient {
       if (this.stopped) return;
       let r;
       try { r = await this.request('GET', `/jobs/${jobId}`); } catch (_) { return; }
-      if (r.status === 404) { this.pending.delete(jobId); continue; }
+      if (r.status === 404) {
+        // المهمة ما عادت عند الموقع: المستند وصل الجهاز الرئيسي ونتيجته تظهر هناك.
+        // نحذف النسخة المحلية ولا نعيد رفعها أبداً (حتى لا تُرسل للعميل مرتين).
+        this.log.log(`ℹ (${info.fileName}): رُفع للجهاز الرئيسي ونتيجته تظهر هناك.`);
+        try { if (fs.existsSync(info.localPath)) fs.unlinkSync(info.localPath); } catch (_) {}
+        this.pending.delete(jobId);
+        this.savePending();
+        continue;
+      }
       if (r.status !== 200 || !r.json || r.json.status !== 'done' || !r.json.outcome) continue;
       const o = r.json.outcome;
       if (o.status === 'sent') {
@@ -237,6 +291,7 @@ class SiteRelayClient {
       // النتيجة النهائية وصلت: المستند الآن عند الجهاز الرئيسي => حذف نسخة هذا الجهاز
       try { if (fs.existsSync(info.localPath)) fs.unlinkSync(info.localPath); } catch (_) {}
       this.pending.delete(jobId);
+      this.savePending();
     }
   }
 }

@@ -287,11 +287,43 @@ class WarehouseSync {
     if (res.status === 401 || res.status === 403) {
       return { result: 'retry', reason: 'الموقع رفض مفتاح الربط — تأكد من المفتاح في الإعدادات' };
     }
+    // الملف أكبر من حد الموقع: نسجّل الفسح في الموقع بدون الملف (يظهر للمستودع بتنبيه)، والملف يبقى هنا
+    if (res.status === 413) {
+      const r = await this.registerWithoutFile(cfg, item, meta, pdf.length);
+      if (r) return r;
+    }
     if (PERMANENT_REJECT_STATUSES.has(res.status)) {
       this.reject(item, `الموقع رفض الملف (${res.status}): ${(body && (body.message || body.error)) || 'بدون تفاصيل'}`);
       return { result: 'rejected' };
     }
     return { result: 'retry', reason: `رد غير متوقع من الموقع (${res.status})` };
+  }
+
+  /**
+   * تسجيل فسح في الموقع بدون ملفه (ملفه أكبر من حد الموقع). نجاح => يُعتبر مرفوعاً، والملف ينحفظ في rejected
+   * مع سبب واضح. فشل (موقع قديم ما يدعم هذا) => null، ويكمل السلوك السابق.
+   */
+  async registerWithoutFile(cfg, item, meta, size) {
+    const doFetch = this.fetchImpl || globalThis.fetch;
+    let res;
+    let body = null;
+    try {
+      const form = new FormData();
+      form.append('meta', JSON.stringify({ ...meta, sha256: item.sha, size, pdf_omitted: 'too_large' }));
+      res = await doFetch(`${cfg.url}/api/integration/documents`, {
+        method: 'POST', headers: { authorization: `Bearer ${cfg.apiKey}` }, body: form, redirect: 'error', signal: AbortSignal.timeout(this.requestTimeoutMs)
+      });
+      try { body = await res.json(); } catch (_) {}
+    } catch (err) {
+      return { result: 'retry', reason: `الموقع لا يرد: ${err && err.message ? err.message : err}` };
+    }
+    if (!((res.status === 200 || res.status === 201) && body && body.ok === true && body.sha256 === item.sha)) return null;
+    this.loadState().uploaded[item.sha] = new Date().toISOString();
+    try { this.saveState(); } catch (_) {}
+    this.reject(item, `ملف الفسح (${(size / 1048576).toFixed(1)} ميقا) أكبر من حد الموقع: الفسح انسجّل في الموقع بدون الملف، والملف محفوظ هنا`);
+    this.lastError = null;
+    this.lastOkAt = new Date().toISOString();
+    return { result: 'ok' };
   }
 
   /** ملف لن يقبله الموقع: يُنقل إلى rejected مع السبب (لا يُحذف) حتى لا يعطّل ما بعده */

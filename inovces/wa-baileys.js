@@ -41,6 +41,40 @@ function loadBaileys() {
   return baileysPromise;
 }
 
+/**
+ * إصدار واتساب ويب اللي يقدّمه البرنامج لخوادم واتساب.
+ * الإصدار المدمج في المكتبة يقدم مع الوقت، وواتساب يرفض الربط الجديد (باركود) بإصدار قديم: خطأ 405 بدون باركود.
+ * فنجيب الإصدار الحالي من واتساب ويب نفسه، ولو تعذر نرجع لطريقة المكتبة، ولو تعذر نستخدم المدمج.
+ * كل محاولة لها حد 10 ثواني (ما يعلق الاتصال لو النت بطيء)، والنتيجة تنحفظ ساعة.
+ */
+const VERSION_TIMEOUT_MS = 10000;
+const VERSION_CACHE_MS = 60 * 60 * 1000;
+let cachedVersion = null;
+
+function withTimeout(promise, ms) {
+  let timer;
+  return Promise.race([promise, new Promise((resolve) => { timer = setTimeout(() => resolve(null), ms); })])
+    .finally(() => clearTimeout(timer));
+}
+
+async function resolveWaVersion(B) {
+  if (cachedVersion && Date.now() - cachedVersion.at < VERSION_CACHE_MS) return cachedVersion.version;
+  const sources = [
+    () => typeof B.fetchLatestWaWebVersion === 'function' ? B.fetchLatestWaWebVersion({}) : null,
+    () => typeof B.fetchLatestBaileysVersion === 'function' ? B.fetchLatestBaileysVersion() : null
+  ];
+  for (const source of sources) {
+    try {
+      const r = await withTimeout(Promise.resolve(source()), VERSION_TIMEOUT_MS);
+      if (r && r.isLatest && Array.isArray(r.version) && r.version.length === 3) {
+        cachedVersion = { version: r.version, at: Date.now() };
+        return r.version;
+      }
+    } catch (_) { /* المصدر التالي */ }
+  }
+  return undefined; // الإصدار المدمج في المكتبة
+}
+
 /** تحويل معرّفات whatsapp-web.js (@c.us) إلى صيغة Baileys (@s.whatsapp.net) */
 function toJid(id) {
   const s = String(id || '').trim();
@@ -110,10 +144,7 @@ class BaileysClient extends EventEmitter {
     }
     const { state, saveCreds } = await B.useMultiFileAuthState(this.authDir);
 
-    let version;
-    try {
-      ({ version } = await B.fetchLatestBaileysVersion());
-    } catch (_) { /* يستخدم الإصدار المدمج في المكتبة */ }
+    const version = await resolveWaVersion(B);
 
     if (this.destroyed) return;
 
