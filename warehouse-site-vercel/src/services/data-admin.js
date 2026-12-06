@@ -50,7 +50,9 @@ async function counts(db) {
     workers: await count(db, 'workers'),
     couriers: await count(db, 'couriers'),
     users: await count(db, 'users'),
-    devices: await count(db, 'relay_devices')
+    devices: await count(db, 'relay_devices'),
+    stoppedUsers: await count(db, 'users', 'active = 0'),
+    stoppedDevices: await count(db, 'relay_devices', 'active = 0')
   };
 }
 
@@ -84,7 +86,7 @@ async function exportRecords(db) {
  * @param {{includePeople?: boolean}} o
  * @returns {Promise<object>} الأعداد قبل التصفير
  */
-async function resetOperational(db, { includePeople = false } = {}) {
+async function resetOperational(db, { includePeople = false, removeStoppedUsers = false, removeStoppedDevices = false } = {}) {
   const before = await counts(db);
   await db.transaction(async (tx) => {
     await tx.exec(EVENT_TRIGGERS_DROP);
@@ -94,6 +96,12 @@ async function resetOperational(db, { includePeople = false } = {}) {
     if (includePeople) {
       for (const t of PEOPLE_TABLES) await tx.prepare(`DELETE FROM ${t}`).run();
     }
+    // بعد مسح السجلات ما يبقى شي مربوط بالحسابات والأجهزة الموقوفة، فتنحذف نهائياً (الشغّالة تبقى)
+    if (removeStoppedUsers) {
+      await tx.prepare("DELETE FROM sessions WHERE json_extract(data, '$.userId') IN (SELECT id FROM users WHERE active = 0)").run();
+      await tx.prepare('DELETE FROM users WHERE active = 0').run();
+    }
+    if (removeStoppedDevices) await tx.prepare('DELETE FROM relay_devices WHERE active = 0').run();
     const seq = includePeople ? [...RESEQUENCE, ...PEOPLE_TABLES] : RESEQUENCE;
     await tx.prepare(`DELETE FROM sqlite_sequence WHERE name IN (${seq.map(() => '?').join(', ')})`).run(...seq);
     await tx.exec(EVENT_TRIGGERS_CREATE);

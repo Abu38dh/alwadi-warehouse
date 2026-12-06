@@ -155,6 +155,37 @@ test('بيانات المنصة: للمالك بس، النسخة بدون أس�
   } finally { await site.close(); }
 });
 
+test('التصفير الكامل: يحذف الحسابات والأجهزة الموقوفة نهائياً، والشغّالة تبقى', async () => {
+  const site = await startSite({ superadminUsername: 'owner' });
+  try {
+    await setupAdmin(site);
+    const now = new Date().toISOString();
+    const hash = await auth.hashPassword(site.config, 'owner-secret-1');
+    site.db.prepare("INSERT INTO users (username, password_hash, full_name, role, active, created_at) VALUES ('owner', ?, 'المالك', 'admin', 1, ?)").run(hash, now);
+    site.db.prepare("INSERT INTO users (username, password_hash, full_name, role, active, branch, created_at) VALUES ('old_tester', ?, 'تجربة', 'warehouse', 0, 'جدة', ?)").run(hash, now);
+    site.db.prepare("INSERT INTO users (username, password_hash, full_name, role, active, branch, created_at) VALUES ('live_wh', ?, 'شغّال', 'warehouse', 1, 'جدة', ?)").run(hash, now);
+    await branches.addInstallBranch(site.db, 'الرياض');
+    const k = await branches.installKeyFor(site.db, 'الرياض');
+    const stopped = await branches.enrollDevice(site.db, { installKey: k, deviceName: 'TEST-PC' });
+    const live = await branches.enrollDevice(site.db, { installKey: k, deviceName: 'REAL-PC' });
+    await branches.setActive(site.db, stopped.device_id, false);
+
+    const owner = browser(site.base);
+    assert.equal((await owner.post('/login', { username: 'owner', password: 'owner-secret-1' })).status, 302);
+    const page = await owner.html('/admin/data');
+    assert.match(page, /احذف حسابات الدخول الموقوفة نهائياً \(1\)/);
+    assert.match(page, /احذف أجهزة الفروع الموقوفة نهائياً \(1\)/);
+    await owner.post('/admin/data/reset', { confirm_word: 'تصفير', remove_stopped_users: '1', remove_stopped_devices: '1', include_people: '1' }, '/admin/data');
+
+    const names = site.db.prepare('SELECT username FROM users ORDER BY username').all().map(r => r.username);
+    assert.ok(!names.includes('old_tester'), 'الحساب الموقوف انحذف');
+    assert.ok(names.includes('live_wh') && names.includes('owner') && names.includes('admin'), 'الشغّالة باقية');
+    const devs = site.db.prepare('SELECT name FROM relay_devices').all().map(r => r.name);
+    assert.deepEqual(devs, ['REAL-PC'], 'الجهاز الموقوف انحذف والشغّال باقي');
+    assert.ok(await branches.verifyDevice(site.db, live.device_id, live.token), 'الجهاز الشغّال يكمل شغله');
+  } finally { await site.close(); }
+});
+
 test('جهاز فرع موقوف ما يرجع لو أعاد التركيب باسم كمبيوتر ثاني، والأجهزة الشغّالة ما تتأثر', async () => {
   const site = await startSite();
   try {

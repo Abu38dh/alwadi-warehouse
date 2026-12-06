@@ -464,9 +464,16 @@ function adminRouter({ config, db, engine = null }) {
       return res.redirect('/admin/data');
     }
     const includePeople = req.body.include_people === '1';
-    const before = await dataAdmin.resetOperational(db, { includePeople });
-    await audit(db, { userId: req.user.id, action: 'data_reset', details: `docs=${before.documents} notifs=${before.notifications} people=${includePeople ? 1 : 0}`, ip: req.ip });
-    auth.flash(req, 'success', `تم التصفير: انمسح ${before.documents} فسح و ${before.notifications} رسالة${includePeople ? ` و ${before.workers + before.couriers} اسم موظف/موصل` : ''}. الحسابات والإعدادات والفروع باقية.`);
+    const removeStoppedUsers = req.body.remove_stopped_users === '1';
+    const removeStoppedDevices = req.body.remove_stopped_devices === '1';
+    const before = await dataAdmin.resetOperational(db, { includePeople, removeStoppedUsers, removeStoppedDevices });
+    await audit(db, { userId: req.user.id, action: 'data_reset', details: `docs=${before.documents} notifs=${before.notifications} people=${includePeople ? 1 : 0} users=${removeStoppedUsers ? before.stoppedUsers : 0} devices=${removeStoppedDevices ? before.stoppedDevices : 0}`, ip: req.ip });
+    const extra = [
+      includePeople ? `${before.workers + before.couriers} اسم موظف/موصل` : '',
+      removeStoppedUsers ? `${before.stoppedUsers} حساب موقوف` : '',
+      removeStoppedDevices ? `${before.stoppedDevices} جهاز فرع موقوف` : ''
+    ].filter(Boolean);
+    auth.flash(req, 'success', `تم التصفير: انمسح ${before.documents} فسح و ${before.notifications} رسالة${extra.length ? ` و ${extra.join(' و ')}` : ''}. الحسابات الشغّالة والإعدادات والفروع باقية.`);
     res.redirect('/admin/data');
   });
 

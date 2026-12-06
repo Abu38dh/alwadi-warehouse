@@ -34,6 +34,14 @@
       <input type="checkbox" name="include_people" value="1">
       <span>امسح كمان أسماء الموظفين والموصلين (<%= counts.workers + counts.couriers %>)</span>
     </label>
+    <label class="check">
+      <input type="checkbox" name="remove_stopped_users" value="1">
+      <span>احذف حسابات الدخول الموقوفة نهائياً (<%= counts.stoppedUsers %>)</span>
+    </label>
+    <label class="check">
+      <input type="checkbox" name="remove_stopped_devices" value="1">
+      <span>احذف أجهزة الفروع الموقوفة نهائياً (<%= counts.stoppedDevices %>)</span>
+    </label>
     <label for="confirm-word">للتأكيد اكتب: <strong><%= resetWord %></strong></label>
     <input class="input" id="confirm-word" name="confirm_word" type="text" autocomplete="off" required>
     <div class="form-actions">
