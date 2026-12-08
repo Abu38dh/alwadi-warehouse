@@ -1,12 +1,15 @@
 /**
  * بيانات العرض (للعرض على الإدارة): كل شي فيها عليه علامة، وتنحذف بعد العرض بضغطة من صفحة المالك.
  * الحذف ما يلمس إلا اللي عليه علامة العرض:
- *  - الفسوحات اللي جهازها "DEMO" (مع ملفاتها وسجلها وسنداتها ورسائلها)
+ *  - الفسوحات اللي اسم ملفها يبدأ بـ "DEMO-" (أو جهازها "DEMO" — العلامة القديمة)، مع ملفاتها وسجلها وسنداتها ورسائلها
  *  - حسابات الدخول اللي اسمها يبدأ بـ "demo."
  *  - أسماء الموظفين والموصلين اللي في القوائم تحت (ولو انستخدم اسم منها في فسح حقيقي، ما ينحذف)
  * السكربت اللي يرفع بيانات العرض: deploy/demo-seed.js (يستخدم نفس العلامات).
  */
 const DEMO_DEVICE = 'DEMO';
+const DEMO_FILE_PREFIX = 'DEMO-'; // اسم الملف ما يظهر في الموقع، فالعلامة ما تبان في العرض
+const DEMO_DOC_WHERE = "(source_device = ? OR source_file_name LIKE ?)";
+const demoDocArgs = () => [DEMO_DEVICE, `${DEMO_FILE_PREFIX}%`];
 const DEMO_USER_PREFIX = 'demo.';
 const DEMO_WORKERS = ['أحمد سالم', 'خالد العتيبي', 'فهد الدوسري', 'سعد القحطاني', 'عبدالله الحربي', 'محمد الشهري'];
 const DEMO_COURIERS = ['ناصر الغامدي', 'تركي الزهراني', 'بندر المطيري', 'يوسف العنزي'];
@@ -23,7 +26,7 @@ const inList = (arr) => arr.map(() => '?').join(', ');
 async function demoCounts(db) {
   const one = async (sql, ...p) => (await db.prepare(sql).get(...p)).n;
   return {
-    documents: await one('SELECT COUNT(*) AS n FROM documents WHERE source_device = ?', DEMO_DEVICE),
+    documents: await one(`SELECT COUNT(*) AS n FROM documents WHERE ${DEMO_DOC_WHERE}`, ...demoDocArgs()),
     users: await one("SELECT COUNT(*) AS n FROM users WHERE username LIKE ?", `${DEMO_USER_PREFIX}%`),
     workers: await one(`SELECT COUNT(*) AS n FROM workers WHERE name IN (${inList(DEMO_WORKERS)})`, ...DEMO_WORKERS),
     couriers: await one(`SELECT COUNT(*) AS n FROM couriers WHERE name IN (${inList(DEMO_COURIERS)})`, ...DEMO_COURIERS)
@@ -34,7 +37,7 @@ async function demoCounts(db) {
 async function removeDemo(db) {
   const before = await demoCounts(db);
   await db.transaction(async (tx) => {
-    const docIds = (await tx.prepare('SELECT id FROM documents WHERE source_device = ?').all(DEMO_DEVICE)).map(r => r.id);
+    const docIds = (await tx.prepare(`SELECT id FROM documents WHERE ${DEMO_DOC_WHERE}`).all(...demoDocArgs())).map(r => r.id);
     if (docIds.length) {
       const ids = inList(docIds);
       const files = (await tx.prepare(`SELECT path FROM document_files WHERE document_id IN (${ids}) AND path != ''
@@ -67,4 +70,4 @@ async function removeDemo(db) {
   return before;
 }
 
-module.exports = { DEMO_DEVICE, DEMO_USER_PREFIX, DEMO_WORKERS, DEMO_COURIERS, demoCounts, removeDemo };
+module.exports = { DEMO_DEVICE, DEMO_FILE_PREFIX, DEMO_USER_PREFIX, DEMO_WORKERS, DEMO_COURIERS, demoCounts, removeDemo };

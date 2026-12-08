@@ -1,0 +1,299 @@
+/**
+ * بيانات عرض على المنصة الحقيقية (للعرض على الإدارة). كل شي عليه علامة العرض، وينحذف بعدين من
+ * صفحة "بيانات المنصة" ← "حذف بيانات العرض" (src/services/demo.js — نفس الأسماء والعلامات هنا).
+ *
+ *  - فسوحات بشكل "قائمة الفسوحات" الحقيقي (PDF) لأربع فروع، تنرفع بنفس طريق البرنامج (مفتاح الربط)
+ *  - حسابات عرض (demo.*)، موظفين وموصلين، ثم تحريك الفسوحات بحسابات الفروع: تجهيز، جاهز، تسليم بسند
+ *  - أرقام العملاء مو لعملاء حقيقيين (تتأكد من قائمة العملاء)، ما عدا 1001 = قروب التجربة
+ *
+ * التشغيل:  set E2E_ADMIN_USER=admin & set E2E_ADMIN_PASS=...  ثم  .tools\node24\node.exe deploy\demo-seed.js
+ */
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+
+const ROOT = path.join(__dirname, '..');
+const SITE = process.env.E2E_SITE || 'https://alwadi-warehouse.vercel.app';
+const ADMIN_USER = process.env.E2E_ADMIN_USER;
+const ADMIN_PASS = process.env.E2E_ADMIN_PASS;
+const DEMO_PASS = process.env.DEMO_PASS || 'Wadi-Demo-2026';
+const MAIN_ENV = path.join(process.env.LOCALAPPDATA || '', 'AlwadyWhatsApp', 'main.env');
+const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const puppeteer = require(path.join(ROOT, 'inovces', 'node_modules', 'puppeteer-core'));
+const { DEMO_FILE_PREFIX, DEMO_WORKERS, DEMO_COURIERS } = require(path.join(ROOT, 'warehouse-site-vercel', 'src', 'services', 'demo'));
+// رسائل العميل في العرض: بس لعميل قروب التجربة (الباقين ما لهم قروبات، فرسائلهم بتطلع "ما انرسلت")
+const MESSAGE_CUSTOMER = '1001';
+let restoreMessages = null; // لو صار خطأ وسط الرفع: إعدادات الرسائل ترجع مثل ما كانت
+if (!ADMIN_USER || !ADMIN_PASS) { console.error('E2E_ADMIN_USER / E2E_ADMIN_PASS مطلوبة'); process.exit(2); }
+
+// ---------------------------------------------------------------- البيانات
+const BRANCHES = {
+  'جدة': { line: 'جده - كيلو 2', account: 'demo.jeddah', label: 'مستودع جدة', workers: ['أحمد سالم', 'خالد العتيبي'], couriers: ['ناصر الغامدي', 'تركي الزهراني'] },
+  'الرياض': { line: 'الرياض - السلي', account: 'demo.riyadh', label: 'مستودع الرياض', workers: ['فهد الدوسري', 'سعد القحطاني'], couriers: ['بندر المطيري'] },
+  'القصيم': { line: 'بريدة - الصناعية', account: 'demo.qassim', label: 'مستودع القصيم', workers: ['عبدالله الحربي'], couriers: [] },
+  'خميس مشيط': { line: 'خميس مشيط - الصناعية', account: 'demo.khamis', label: 'مستودع خميس مشيط', workers: ['محمد الشهري'], couriers: [] }
+};
+const SHARED_COURIER = 'يوسف العنزي'; // لكل الفروع
+const SELLERS = ['12 ماجد الحربي', '33 سامي العمري', '41 حسن الشمراني', '27 وليد الجهني'];
+
+const PARTS = [
+  ['90915-YZZD4', 'TY-OF-114', 'فلتر زيت تويوتا كامري 2018'], ['04465-33450', 'TY-BP-220', 'فحمات فرامل أمامية تويوتا كامري'],
+  ['58101-F2A00', 'HY-BP-310', 'فحمات فرامل أمامية هيونداي النترا'], ['K20R-U11', 'DN-SP-020', 'بواجي دينسو (طقم 4)'],
+  ['17801-0H050', 'TY-AF-512', 'فلتر هواء تويوتا كامري'], ['28113-F2000', 'HY-AF-118', 'فلتر هواء هيونداي النترا'],
+  ['90916-02586', 'TY-BT-076', 'سير مكينة تويوتا هايلكس'], ['16400-0T040', 'TY-RD-901', 'رديتر ماء تويوتا كورولا'],
+  ['48510-80767', 'TY-SH-344', 'مساعد أمامي يمين تويوتا كورولا'], ['54830-2H000', 'HY-SL-122', 'جلدة مقص أمامي هيونداي'],
+  ['87139-02090', 'TY-CF-015', 'فلتر مكيف تويوتا'], ['31922-2E900', 'HY-FF-207', 'فلتر ديزل هيونداي'],
+  ['26300-35505', 'HY-OF-133', 'فلتر زيت هيونداي سوناتا'], ['04152-YZZA6', 'TY-OF-118', 'فلتر زيت تويوتا لاندكروزر'],
+  ['43512-60180', 'TY-BD-450', 'هوب فرامل أمامي تويوتا لاندكروزر'], ['13568-09130', 'TY-TB-232', 'سير توقيت تويوتا'],
+  ['98850-2H000', 'HY-WB-061', 'مساحات زجاج هيونداي (زوج)'], ['90080-91180', 'TY-BL-008', 'لمبة إشارة تويوتا']
+];
+
+// الفسوحات: الفرع، العميل (رقم واسم)، وش نسوي فيه بعد ما يوصل
+const CLEARANCES = [
+  { branch: 'جدة', cust: '1001', name: 'مؤسسة النخبة لقطع الغيار', plan: 'handed', note: 'العميل طلب التغليف بكرتون' },
+  { branch: 'جدة', cust: '4521', name: 'مركز الفهد لقطع الغيار', plan: 'ready' },
+  { branch: 'جدة', cust: '3870', name: 'ورشة الصقر للسيارات', plan: 'preparing' },
+  { branch: 'جدة', cust: '5104', name: 'مؤسسة الأمل التجارية', plan: 'preparing' },
+  { branch: 'جدة', cust: '2786', name: 'ورشة النجم الذهبي', plan: 'new' },
+  { branch: 'الرياض', cust: '4095', name: 'شركة المسار للتجارة', plan: 'handed' },
+  { branch: 'الرياض', cust: '7208', name: 'مؤسسة الريان لقطع الغيار', plan: 'ready' },
+  { branch: 'الرياض', cust: '3549', name: 'مركز الوفاء للصيانة', plan: 'preparing', note: 'التسليم بعد العصر حسب طلب العميل' },
+  { branch: 'الرياض', cust: '5867', name: 'ورشة الإتقان', plan: 'new' },
+  { branch: 'القصيم', cust: '6640', name: 'مؤسسة القمة لقطع الغيار', plan: 'handed', shortage: 'نقص: رديتر ماء — ينتظر وصول الشحنة', closeShortage: 'وصل الرديتر من مستودع جدة واكتمل الطلب' },
+  { branch: 'القصيم', cust: '2913', name: 'ورشة الخليج', plan: 'preparing' },
+  { branch: 'القصيم', cust: '8132', name: 'مركز السلام للسيارات', plan: 'new' },
+  { branch: 'خميس مشيط', cust: '2158', name: 'مؤسسة الجنوب لقطع الغيار', plan: 'handed' },
+  { branch: 'خميس مشيط', cust: '3664', name: 'ورشة السراة', plan: 'ready' },
+  { branch: 'خميس مشيط', cust: '7425', name: 'مركز عسير للصيانة', plan: 'new' }
+];
+
+// ---------------------------------------------------------------- أدوات
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const rnd = (seed) => { let s = seed; return () => { s = (s * 9301 + 49297) % 233280; return s / 233280; }; };
+function browser(base) {
+  let cookie = '';
+  async function req(method, url, { form, multipart } = {}) {
+    const res = await fetch(base + url, { method, redirect: 'manual', headers: { accept: 'text/html', ...(cookie ? { cookie } : {}), ...(form ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) }, body: multipart || (form ? new URLSearchParams(form).toString() : undefined) });
+    for (const c of res.headers.getSetCookie()) if (c.startsWith('wh.sid=')) cookie = c.split(';')[0];
+    return res;
+  }
+  const b = {
+    html: async (u) => (await req('GET', u)).text(),
+    csrf: async (u) => { const m = /name="_csrf" value="([^"]+)"/.exec(await b.html(u)); if (!m) throw new Error('no csrf ' + u); return m[1]; },
+    async post(url, fields, from = url) {
+      const r = await req('POST', url, { form: { ...fields, _csrf: await b.csrf(from) } });
+      return b.flashOf(r);
+    },
+    async postFiles(url, fd, from) { fd.append('_csrf', await b.csrf(from)); return b.flashOf(await req('POST', url, { multipart: fd })); },
+    async flashOf(r) {
+      const loc = r.headers.get('location');
+      if (!loc) return { status: r.status, text: '' };
+      const h = await b.html(loc);
+      const f = /class="alert alert-(\w+) flash"[^>]*>[\s\S]*?<span>([\s\S]*?)<\/span>/.exec(h);
+      return { status: r.status, type: f ? f[1] : '', text: f ? f[2] : '' };
+    },
+    login: async (u, p) => b.post('/login', { username: u, password: p }, '/login')
+  };
+  return b;
+}
+function apiKey() {
+  const line = fs.readFileSync(MAIN_ENV, 'utf8').split(/\r?\n/).find(l => l.startsWith('WAREHOUSE_API_KEY='));
+  if (!line) throw new Error('مفتاح الربط مو موجود في main.env');
+  return line.slice('WAREHOUSE_API_KEY='.length).trim();
+}
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const decode = (s) => String(s).replace(/&#34;|&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+const EVENTS = ['received', 'preparing', 'prepared', 'handed_to_courier'];
+async function readMsgConfig(admin) {
+  const h = await admin.html('/admin/whatsapp/messages');
+  const max = /name="max_age_minutes"[^>]*value="(d+)"/.exec(h);
+  const cfg = { max_age_minutes: max ? max[1] : '60' };
+  for (const ev of EVENTS) {
+    const en = new RegExp(`name="enabled_${ev}" value="1"( checked)?`).exec(h);
+    const tx = new RegExp(`name="text_${ev}"[^>]*>([\s\S]*?)</textarea>`).exec(h);
+    if (!tx) throw new Error('ما قدرت أقرأ نص رسالة ' + ev);
+    cfg[ev] = { enabled: !!(en && en[1]), text: decode(tx[1]) };
+  }
+  return cfg;
+}
+function writeMsgConfig(admin, cfg, allOff = false) {
+  const f = { max_age_minutes: cfg.max_age_minutes };
+  for (const ev of EVENTS) { if (!allOff && cfg[ev].enabled) f[`enabled_${ev}`] = '1'; f[`text_${ev}`] = cfg[ev].text; }
+  return admin.post('/admin/whatsapp/messages/status', f, '/admin/whatsapp/messages');
+}
+
+function clearanceHtml(c, order, date, items, seller, phone) {
+  const b = BRANCHES[c.branch];
+  const rows = items.map((it, i) => `<tr><td>${i + 1}</td><td>1</td><td class="ltr">${it[0]}</td><td class="ltr">${it[1]}</td><td>${esc(it[2])}</td><td>${it[3]}</td></tr>`).join('');
+  return `<!doctype html><html dir="rtl"><head><meta charset="utf-8"><style>
+    body{font-family:Arial,'Segoe UI';font-size:13px;margin:34px 40px;color:#111}
+    .head{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:22px}
+    .head div{line-height:2}.c{text-align:center}.l{text-align:left}
+    table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #555;padding:7px 8px;text-align:center}
+    th{font-weight:bold}td:nth-child(5){text-align:right}.ltr{direction:ltr}
+    .foot{display:flex;justify-content:space-between;margin-top:46px}
+  </style></head><body>
+  <div class="head">
+    <div>شركة الوادي لقطع غيار السيارات<br>${esc(b.line)}<br>رقم أمر الشراء: ${order}<br>العميل : ${c.cust ? `${c.cust}&nbsp;&nbsp;&nbsp;${esc(c.name)}` : ''}<br>&nbsp;</div>
+    <div class="c">قائمة الفسوحات<br>${esc(b.line)}</div>
+    <div class="l">التاريخ : ${date}<br>البائع : ${esc(seller)}<br>الهاتف : ${phone}</div>
+  </div>
+  <table><tr><th>م</th><th>م.ف</th><th>رقم القطعة</th><th>رقم صنف المورد</th><th>الوصف العربي</th><th>الكمية</th></tr>${rows}</table>
+  <div class="foot"><span>قام بالمراجعة:</span><span>قام بالإرسال</span><span>التجهيز :</span></div>
+  </body></html>`;
+}
+
+function receiptHtml(c, order, courier) {
+  return `<!doctype html><html dir="rtl"><head><meta charset="utf-8"><style>
+    body{font-family:Arial;background:#f4f1ea;margin:0;padding:26px}
+    .r{background:#fff;border:2px solid #333;padding:22px 26px;width:560px;line-height:2.1;font-size:17px}
+    h2{margin:0 0 8px;text-align:center}.sig{margin-top:18px;border-top:1px dashed #555;padding-top:6px}
+    .ink{font-family:'Segoe Script','Brush Script MT',cursive;font-size:26px;color:#1d3a8a;margin-right:12px}
+  </style></head><body><div class="r"><h2>سند استلام بضاعة</h2>
+  رقم الطلب: ${order}<br>العميل: ${esc(c.name || '-')} (${c.cust || '-'})<br>استلمت البضاعة كاملة وبحالة سليمة.<br>
+  اسم المستلم (المندوب): ${esc(courier)}<div class="sig">التوقيع: <span class="ink">${esc(courier.split(' ')[0])}</span></div></div></body></html>`;
+}
+
+// ---------------------------------------------------------------- التشغيل
+(async () => {
+  const list = new Set(require(path.join(ROOT, 'inovces', 'customers-list.default.json')).customers.map(c => String(c.number).replace(/^0+/, '')));
+  const real = CLEARANCES.filter(c => c.cust && c.cust !== '1001' && list.has(c.cust));
+  if (real.length) throw new Error('أرقام عملاء حقيقيين في بيانات العرض: ' + real.map(c => c.cust).join(', '));
+
+  const admin = browser(SITE);
+  const login = await admin.login(ADMIN_USER, ADMIN_PASS);
+  if (login.status !== 302) throw new Error('دخول الإدارة فشل');
+  console.log('✓ دخول الإدارة');
+
+  // ---- الحسابات
+  const r0 = await admin.post('/admin/users', { full_name: 'مدير العمليات (عرض)', username: 'demo.manager', role: 'admin', password: DEMO_PASS, password2: DEMO_PASS }, '/admin/users');
+  console.log('حساب demo.manager:', r0.text);
+  for (const [branch, b] of Object.entries(BRANCHES)) {
+    const r = await admin.post('/admin/users', { full_name: b.label, username: b.account, role: 'warehouse', branch, password: DEMO_PASS, password2: DEMO_PASS }, '/admin/users');
+    console.log(`حساب ${b.account}:`, r.text);
+    for (const w of b.workers) console.log(`  موظف ${w}:`, (await admin.post('/admin/workers', { name: w, branch }, '/admin/couriers')).text);
+    for (const c of b.couriers) console.log(`  موصل ${c}:`, (await admin.post('/admin/couriers', { name: c, phone: '05' + String(50000000 + Math.floor(Math.random() * 9999999)).slice(0, 8), branch }, '/admin/couriers')).text);
+  }
+  console.log(`موصل ${SHARED_COURIER}:`, (await admin.post('/admin/couriers', { name: SHARED_COURIER, phone: '0551234870', branch: '' }, '/admin/couriers')).text);
+  const allNames = new Set([...Object.values(BRANCHES).flatMap(b => [...b.workers, ...b.couriers]), SHARED_COURIER]);
+  for (const n of allNames) if (!DEMO_WORKERS.includes(n) && !DEMO_COURIERS.includes(n)) throw new Error('اسم مو في قائمة الحذف: ' + n);
+
+  // ---- رسائل العملاء: نحفظ الإعدادات ونوقفها وقت رفع وتحريك فسوحات العرض (ترجع بعدها)
+  const msgConfig = await readMsgConfig(admin);
+  console.log('إعدادات الرسائل الحالية:', EVENTS.filter(ev => msgConfig[ev].enabled).join('، ') || 'كلها موقفة');
+  console.log('إيقاف مؤقت للرسائل:', (await writeMsgConfig(admin, msgConfig, true)).text);
+  restoreMessages = () => writeMsgConfig(admin, msgConfig);
+
+  // ---- ملفات الفسوحات + السندات
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'alwadi-demo-'));
+  const chrome = await puppeteer.launch({ executablePath: CHROME, headless: true });
+  const page = await chrome.newPage();
+  const key = apiKey();
+  const r = rnd(20261208);
+  const today = new Date();
+  const created = [];
+  let order = 1912101;
+  for (const c of CLEARANCES) {
+    const n = 2 + Math.floor(r() * 6);
+    const items = [];
+    const used = new Set();
+    while (items.length < n) { const i = Math.floor(r() * PARTS.length); if (used.has(i)) continue; used.add(i); items.push([...PARTS[i], 1 + Math.floor(r() * 6)]); }
+    const qty = items.reduce((s, it) => s + it[3], 0);
+    const dd = String(today.getDate()).padStart(2, '0'); const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const date = `${dd}/${mm}/${today.getFullYear()}`;
+    const seller = SELLERS[Math.floor(r() * SELLERS.length)];
+    const phone = '05' + String(Math.floor(10000000 + r() * 89999999));
+    await page.setContent(clearanceHtml(c, order, date, items, seller, phone), { waitUntil: 'load' });
+    const pdf = Buffer.from(await page.pdf({ format: 'A4', printBackground: true }));
+    const meta = {
+      doc_type: 'clearance', doc_no: String(order), sales_order_no: String(order),
+      customer_number: c.cust || null, customer_name: c.name || null,
+      doc_date: today.toISOString().slice(0, 10), sent_at: new Date().toISOString(),
+      // علامة العرض في اسم الملف (ما يظهر في الموقع)، والجهاز اسم عادي
+      source_device: `محاسبة ${c.branch}`, branch: c.branch, file_name: `${DEMO_FILE_PREFIX}Print_${order}.pdf`,
+      sha256: crypto.createHash('sha256').update(pdf).digest('hex'),
+      items_count: items.length, items_qty: qty,
+      meta_problems: []
+    };
+    const fd = new FormData();
+    fd.append('meta', JSON.stringify(meta));
+    fd.append('pdf', new Blob([pdf], { type: 'application/pdf' }), `Print_${order}.pdf`);
+    const up = await fetch(`${SITE}/api/integration/documents`, { method: 'POST', headers: { authorization: `Bearer ${key}` }, body: fd });
+    const j = await up.json();
+    if (!j.ok) throw new Error('رفع الفسح فشل: ' + JSON.stringify(j));
+    created.push({ ...c, id: j.id, order, items: items.length, qty });
+    console.log(`✓ فسح ${order} (#${j.id}) — ${c.branch} — ${c.cust || 'بدون رقم عميل'} — ${items.length} أصناف/${qty} قطعة`);
+    order += 1 + Math.floor(r() * 7);
+  }
+
+  // ---- تحريك الفسوحات بحسابات الفروع
+  const sessions = {};
+  for (const [branch, b] of Object.entries(BRANCHES)) {
+    sessions[branch] = browser(SITE);
+    const l = await sessions[branch].login(b.account, DEMO_PASS);
+    if (l.status !== 302) throw new Error('دخول ' + b.account + ' فشل');
+  }
+  const messagesOf = async (id) => [...(await admin.html(`/documents/${id}`)).matchAll(/<li class="msg-row">([\s\S]*?)<\/li>/g)]
+    .map(m => ({ event: decode((/class="item-meta">([^<·]*)/.exec(m[1]) || [])[1] || '').trim(), state: (/msg-state msg-(\w+)/.exec(m[1]) || [])[1] || '' }));
+  const waitSent = async (id, eventRe) => {
+    for (let i = 0; i < 40; i++) {
+      const m = (await messagesOf(id)).find(x => eventRe.test(x.event));
+      if (m && m.state === 'sent') return 'انرسلت';
+      if (m && m.state && m.state !== 'pending') return m.state;
+      await sleep(4000);
+    }
+    return 'ما وصلت النتيجة خلال الوقت';
+  };
+  async function move(c, { waitMessages = false } = {}) {
+    const s = sessions[c.branch];
+    const b = BRANCHES[c.branch];
+    const doc = `/documents/${c.id}`;
+    if (c.plan === 'new') return;
+    const worker = b.workers[c.id % b.workers.length];
+    await s.post(`${doc}/advance`, { expected_status: 'received', worker_name: worker }, doc);
+    if (waitMessages) console.log(`   رسالة "قيد التجهيز": ${await waitSent(c.id, /تجهيز/)}`);
+    if (c.note) await s.post(`${doc}/notes`, { kind: 'note', text: c.note }, doc);
+    if (c.shortage) await s.post(`${doc}/notes`, { kind: 'shortage', text: c.shortage }, doc);
+    if (c.closeShortage) {
+      const m = /\/documents\/\d+\/shortages\/(\d+)\/close/.exec(await s.html(doc));
+      if (m) await s.post(`${doc}/shortages/${m[1]}/close`, { resolution: c.closeShortage }, doc);
+    }
+    if (c.plan === 'preparing') { console.log(`→ #${c.id} قيد التجهيز (${worker})`); return; }
+    await s.post(`${doc}/advance`, { expected_status: 'preparing' }, doc);
+    if (c.plan === 'ready') { console.log(`→ #${c.id} جاهز`); return; }
+    const courier = b.couriers[0] || SHARED_COURIER;
+    await page.setViewport({ width: 640, height: 420 });
+    await page.setContent(receiptHtml(c, c.order, courier), { waitUntil: 'load' });
+    const jpg = Buffer.from(await page.screenshot({ type: 'jpeg', quality: 80, fullPage: true }));
+    const fd = new FormData();
+    fd.append('doc_ids', String(c.id));
+    fd.append('courier_name', courier);
+    fd.append('receipt', new Blob([jpg], { type: 'image/jpeg' }), 'receipt.jpg');
+    const h = await s.postFiles('/handover', fd, doc);
+    console.log(`→ #${c.id} سُلّم للموصل ${courier}: ${h.text}`);
+    if (waitMessages) console.log(`   رسالة "تم الشحن": ${await waitSent(c.id, /شحن|سُلّم/)}`);
+  }
+
+  try {
+    // فسوحات العملاء اللي ما لهم قروبات: بدون رسائل (الرسائل موقفة)
+    for (const c of created.filter(x => x.cust !== MESSAGE_CUSTOMER)) await move(c);
+  } finally {
+    const r = await writeMsgConfig(admin, msgConfig);
+    console.log('رسائل العملاء رجعت لإعداداتها:', r.text);
+    restoreMessages = null;
+  }
+  // عميل قروب التجربة: الرسائل شغّالة، وكل رسالة تنتظر لين توصل قبل الخطوة الجاية (حتى الاثنتين يوصلون)
+  for (const c of created.filter(x => x.cust === MESSAGE_CUSTOMER)) await move(c, { waitMessages: true });
+
+  await chrome.close();
+  fs.rmSync(out, { recursive: true, force: true });
+  console.log(`\nتم: ${created.length} فسح عرض. كلمة مرور حسابات العرض: ${DEMO_PASS}`);
+})().catch(async (e) => {
+  console.error('فشل:', e.message);
+  if (restoreMessages) {
+    try { console.log('رجّعت إعدادات رسائل العملاء:', (await restoreMessages()).text); } catch (_) { console.error('!! رجّع إعدادات رسائل العملاء يدوياً من صفحة الرسائل'); }
+  }
+  process.exit(1);
+});

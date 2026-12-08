@@ -150,6 +150,8 @@ test('بيانات العرض: تنحذف كلها بضغطة، والبيانا
     const demoPdf = fakePdf('demo-clearance');
     const realId = (await (await upload(site, key, real, clearanceMeta(real, { doc_no: '1900001', source_device: 'ACC-PC-1' }))).json()).id;
     const demoId = (await (await upload(site, key, demoPdf, clearanceMeta(demoPdf, { doc_no: '1912001', source_device: 'DEMO' }))).json()).id;
+    const demo2 = fakePdf('demo-clearance-2');
+    await upload(site, key, demo2, clearanceMeta(demo2, { doc_no: '1912002', source_device: 'محاسبة جدة', file_name: 'DEMO-Print_1912002.pdf' }));
     const now = new Date().toISOString();
     const hash = await auth.hashPassword(site.config, 'owner-secret-1');
     site.db.prepare("INSERT INTO users (username, password_hash, full_name, role, active, created_at) VALUES ('owner', ?, 'المالك', 'admin', 1, ?)").run(hash, now);
