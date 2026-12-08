@@ -43,12 +43,14 @@ if (process.env.DEMO_PREVIEW) {
 
 // ---------------------------------------------------------------- البيانات
 const BRANCHES = {
-  'جدة': { line: 'جده - كيلو 2', account: 'demo.jeddah', label: 'مستودع جدة', workers: ['أحمد', 'خالد'], couriers: ['ناصر', 'تركي'] },
-  'الرياض': { line: 'الرياض - السلي', account: 'demo.riyadh', label: 'مستودع الرياض', workers: ['فهد', 'سعد'], couriers: ['بندر'] },
+  'جدة': { line: 'جده - كيلو 2', account: 'demo.jeddah', label: 'مستودع جدة', workers: ['أحمد', 'خالد'], couriers: ['ناصر', 'تركي'], drivers: ['تركي'] },
+  'الرياض': { line: 'الرياض - السلي', account: 'demo.riyadh', label: 'مستودع الرياض', workers: ['فهد', 'سعد'], couriers: ['بندر'], drivers: ['بندر'] },
   'القصيم': { line: 'بريدة - الصناعية', account: 'demo.qassim', label: 'مستودع القصيم', workers: ['عبدالله', 'سلمان'], couriers: [] },
-  'خميس مشيط': { line: 'خميس مشيط - الصناعية', account: 'demo.khamis', label: 'مستودع خميس مشيط', workers: ['محمد', 'علي'], couriers: [] }
+  'خميس مشيط': { line: 'خميس مشيط - الصناعية', account: 'demo.khamis', label: 'مستودع خميس مشيط', workers: ['محمد', 'علي'], couriers: ['سالم'], drivers: ['سالم'] }
 };
-const SHARED_COURIER = 'يوسف'; // لكل الفروع
+const SHARED_COURIER = 'يوسف'; // لكل الفروع (مخرج)
+// نوع كل اسم: drivers = سواقين، والباقي مخرجين
+const kindOf = (b, name) => ((b.drivers || []).includes(name) ? 'driver' : 'outgoing');
 // أسماء الأشخاص في العرض: الاسم الأول بس (بدون أسماء عوائل)
 const SELLERS = ['117 أحمد', '112 ماجد', '133 سامي', '141 حسن'];
 const CONTACTS = ['سلطان', 'فيصل', 'عادل', 'ماجد', 'حمد', 'راشد']; // اسم المندوب عند العميل (اسم أول بس)
@@ -256,9 +258,9 @@ if (!process.env.DEMO_PREVIEW) (async () => {
     const r = await admin.post('/admin/users', { full_name: b.label, username: b.account, role: 'warehouse', branch, password: DEMO_PASS, password2: DEMO_PASS }, '/admin/users');
     console.log(`حساب ${b.account}:`, r.text);
     for (const w of b.workers) mustAdd(`موظف ${w}`, await admin.post('/admin/workers', { name: w, branch }, '/admin/couriers'), 'تمت إضافة الموظف.');
-    for (const c of b.couriers) mustAdd(`موصل ${c}`, await admin.post('/admin/couriers', { name: c, phone: '05' + String(50000000 + Math.floor(Math.random() * 9999999)).slice(0, 8), branch }, '/admin/couriers'), 'تمت إضافة الموصل.');
+    for (const c of b.couriers) mustAdd(`${kindOf(b, c) === 'driver' ? 'سواق' : 'مخرج'} ${c}`, await admin.post('/admin/couriers', { name: c, phone: '05' + String(50000000 + Math.floor(Math.random() * 9999999)).slice(0, 8), branch, kind: kindOf(b, c) }, '/admin/couriers'), 'تمت إضافة الموصل.');
   }
-  mustAdd(`موصل ${SHARED_COURIER}`, await admin.post('/admin/couriers', { name: SHARED_COURIER, phone: '0551234870', branch: '' }, '/admin/couriers'), 'تمت إضافة الموصل.');
+  mustAdd(`مخرج ${SHARED_COURIER}`, await admin.post('/admin/couriers', { name: SHARED_COURIER, phone: '0551234870', branch: '', kind: 'outgoing' }, '/admin/couriers'), 'تمت إضافة الموصل.');
 
   // ---- رسائل العملاء: نحفظ الإعدادات ونوقفها وقت رفع وتحريك فسوحات العرض (ترجع بعدها)
   const msgConfig = await readMsgConfig(admin);
@@ -356,7 +358,7 @@ if (!process.env.DEMO_PREVIEW) (async () => {
     if (c.plan === 'ready') { console.log(`→ #${c.id} جاهز (المشيك ${checker})`); return; }
     // التسليم: مخرج (اسمه + سند) أو سواق (اسمه بس)
     const delivery = c.delivery || 'outgoing';
-    const courier = b.couriers[0] || SHARED_COURIER;
+    const courier = b.couriers.find(n => kindOf(b, n) === delivery) || SHARED_COURIER;
     const fd = new FormData();
     fd.append('doc_ids', String(c.id));
     fd.append('delivery_type', delivery);
@@ -400,7 +402,7 @@ if (!process.env.DEMO_PREVIEW) (async () => {
   // صورة سند جاهزة على سطح المكتب لفسح العرض الحي (تنرفع وقت "سُلّم للموصل")
   for (const c of created.filter(x => x.live)) {
     await page.setViewport({ width: 640, height: 420 });
-    await page.setContent(receiptHtml(c, c.order, BRANCHES[c.branch].couriers[1] || SHARED_COURIER), { waitUntil: 'load' });
+    await page.setContent(receiptHtml(c, c.order, BRANCHES[c.branch].couriers.find(n => kindOf(BRANCHES[c.branch], n) === 'outgoing') || SHARED_COURIER), { waitUntil: 'load' });
     const file = path.join(os.homedir(), 'Desktop', `سند عرض ${c.order}.jpg`);
     fs.writeFileSync(file, Buffer.from(await page.screenshot({ type: 'jpeg', quality: 85, fullPage: true })));
     console.log(`فسح العرض الحي: ${c.order} (#${c.id}) — السند: ${file}`);

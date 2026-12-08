@@ -495,7 +495,7 @@ test('قاعدة موجودة من المرحلة 1 (فيها بيانات) تت
 
     await (await openDb({ dataDir })).close();
     db = new Database(path.join(dataDir, 'warehouse.sqlite'));
-    assert.deepEqual(db.prepare('SELECT name FROM schema_migrations ORDER BY name').all().map(r => r.name), ['001_init.sql', '002_workflow.sql', '003_workers.sql', '004_notifications.sql', '005_branches.sql', '006_branch_scoping.sql', '007_branch_names.sql', '008_documents_branch.sql', '009_generic_customer_names.sql', '010_attachments.sql', '011_items.sql', '012_file_chunks.sql', '013_engine_commands.sql', '014_checker_delivery.sql', '015_parcels.sql']);
+    assert.deepEqual(db.prepare('SELECT name FROM schema_migrations ORDER BY name').all().map(r => r.name), ['001_init.sql', '002_workflow.sql', '003_workers.sql', '004_notifications.sql', '005_branches.sql', '006_branch_scoping.sql', '007_branch_names.sql', '008_documents_branch.sql', '009_generic_customer_names.sql', '010_attachments.sql', '011_items.sql', '012_file_chunks.sql', '013_engine_commands.sql', '014_checker_delivery.sql', '015_parcels.sql', '016_courier_kind.sql']);
     assert.ok(db.prepare('PRAGMA table_info(document_events)').all().some(c => c.name === 'ref_event_id'));
     assert.ok(db.prepare('PRAGMA table_info(documents)').all().some(c => c.name === 'preparer_worker_id'));
     assert.equal(db.prepare('SELECT customer_number FROM documents WHERE id = 1').get().customer_number, '3339');
@@ -604,5 +604,37 @@ test('عدد الطرود وقت "تمت المراجعة"، وبعد الاكت
     assert.equal((await (await w.admin.get('/documents/1/pdf-data')).json()).stamp, null);
     await w.admin.post('/documents/1/correct', { expected_status: 'prepared', reason: 'العدد غلط' }, '/documents/1');
     assert.equal(w.doc(1).parcels_count, null);
+  } finally { await w.site.close(); }
+});
+
+test('المخرج والسواق: كل اسم بنوعه، وما ينستخدم في النوع الثاني', async () => {
+  const w = await world({ docs: 3 });
+  try {
+    await w.admin.post('/admin/couriers', { name: 'ناصر', phone: '', kind: 'outgoing' });
+    await w.admin.post('/admin/couriers', { name: 'بندر', phone: '', kind: 'driver' });
+    const id = (n) => w.site.db.prepare('SELECT id FROM couriers WHERE name = ?').get(n).id;
+    assert.equal(w.site.db.prepare('SELECT kind FROM couriers WHERE name = ?').get('بندر').kind, 'driver');
+    for (const d of [1, 2, 3]) await w.prepare(d);
+    const page = await w.store.html('/documents/1');
+    assert.match(page, /data-kind="outgoing">\s*<input type="radio" name="courier_id" value="\d+">\s*<span class="choice-body"><span class="choice-title">ناصر/);
+    assert.match(page, /data-kind="driver">\s*<input type="radio" name="courier_id" value="\d+">\s*<span class="choice-body"><span class="choice-title">بندر/);
+    // سواق من القائمة كمخرج: مرفوض
+    let r = await w.store.postAndFollow('/handover', { doc_ids: 1, courier_id: id('بندر'), delivery_type: 'outgoing' }, '/documents/1');
+    assert.match(r.html, /بندر(&#34;|") مسجّل سواق، مو مخرج/);
+    assert.equal(w.doc(1).status, 'prepared');
+    // اسم مخرج مكتوب كسواق: مرفوض
+    r = await w.store.postAndFollow('/handover', { doc_ids: 1, courier_name: 'ناصر', delivery_type: 'driver', receipt: null }, '/documents/1');
+    assert.match(r.html, /ناصر(&#34;|") مسجّل مخرج، مو سواق/);
+    assert.equal(w.doc(1).status, 'prepared');
+    // الصح يمشي
+    r = await w.store.postAndFollow('/handover', { doc_ids: 1, courier_id: id('بندر'), delivery_type: 'driver', receipt: null }, '/documents/1');
+    assert.match(r.html, /للسواق بندر/);
+    // اسم جديد مكتوب وقت التسليم ينحفظ بنوعه
+    await w.store.post('/handover', { doc_ids: 2, courier_name: 'سالم', delivery_type: 'driver', receipt: null }, '/documents/2');
+    assert.equal(w.site.db.prepare('SELECT kind FROM couriers WHERE name = ?').get('سالم').kind, 'driver');
+    // الإدارة تغيّر النوع
+    await w.admin.post(`/admin/couriers/${id('سالم')}`, { name: 'سالم', phone: '', active: '1', kind: 'outgoing' }, '/admin/couriers');
+    assert.equal(w.site.db.prepare('SELECT kind FROM couriers WHERE name = ?').get('سالم').kind, 'outgoing');
+    assert.match(await w.admin.html('/admin/couriers'), /المخرجين والسواقين/);
   } finally { await w.site.close(); }
 });

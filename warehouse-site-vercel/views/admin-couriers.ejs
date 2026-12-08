@@ -51,11 +51,18 @@
 
   <div class="dash-col">
     <section class="card">
-      <div class="card-title"><span class="card-icon tone-handed"><%- icon('truck') %></span><h2>الموصلون</h2></div>
+      <div class="card-title"><span class="card-icon tone-handed"><%- icon('truck') %></span><h2>المخرجين والسواقين</h2></div>
+      <p class="card-sub">كل اسم يا مخرج (يرفع سند التسليم) يا سواق (اسمه بس)، ويطلع وقت التسليم تحت نوعه بس.</p>
       <form method="post" action="/admin/couriers" class="inline-add" data-once>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <label for="new-name" class="sr-only">اسم الموصل</label>
-        <input class="input" id="new-name" name="name" type="text" maxlength="80" placeholder="اسم موصل جديد" required>
+        <input class="input" id="new-name" name="name" type="text" maxlength="80" placeholder="اسم جديد" required>
+        <label for="new-kind" class="sr-only">النوع</label>
+        <select class="input" id="new-kind" name="kind" required>
+          <option value="">النوع…</option>
+          <option value="outgoing">مخرج</option>
+          <option value="driver">سواق</option>
+        </select>
         <%- include('partials/branch-select', { id: 'new-courier-branch', current: branchNames.length === 1 ? branchNames[0] : null, compact: true }) %>
         <button type="submit" class="btn btn-primary"><%- icon('plus') %> إضافة</button>
       </form>
@@ -67,7 +74,7 @@
           <div class="person-head">
             <span class="avatar"><%= String(c.name).trim().charAt(0) %></span>
             <div class="person-info">
-              <div class="person-name"><%= c.name %></div>
+              <div class="person-name"><%= c.name %> <span class="tag <%= c.kind === 'driver' ? 'tone-gold' : 'tone-handed' %>"><%= c.kind === 'driver' ? 'سواق' : 'مخرج' %></span></div>
               <div class="muted small"><%= c.branch ? ('فرع ' + c.branch) : 'كل الفروع' %></div>
               <% if (c.phone) { %><div class="muted small" dir="ltr"><%= c.phone %></div><% } %>
             </div>
@@ -79,6 +86,11 @@
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">
               <label for="name-<%= c.id %>">الاسم</label>
               <input class="input" id="name-<%= c.id %>" name="name" type="text" value="<%= c.name %>" maxlength="80" required>
+              <label for="kind-<%= c.id %>">النوع</label>
+              <select class="input" id="kind-<%= c.id %>" name="kind">
+                <option value="outgoing"<%= c.kind !== 'driver' ? ' selected' : '' %>>مخرج</option>
+                <option value="driver"<%= c.kind === 'driver' ? ' selected' : '' %>>سواق</option>
+              </select>
               <label for="phone-<%= c.id %>">الجوال (اختياري)</label>
               <input class="input" id="phone-<%= c.id %>" name="phone" type="tel" dir="ltr" value="<%= c.phone || '' %>" maxlength="20" inputmode="tel">
               <%- include('partials/branch-select', { id: 'courier-branch-' + c.id, current: c.branch, compact: false }) %>

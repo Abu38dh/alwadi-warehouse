@@ -95,7 +95,7 @@ function adminRouter({ config, db, engine = null }) {
   }));
 
   router.post('/couriers', action('/admin/couriers', async (req) => {
-    const id = await people.createCourier(db, { name: req.body.name, phone: req.body.phone, branch: req.body.branch });
+    const id = await people.createCourier(db, { name: req.body.name, phone: req.body.phone, branch: req.body.branch, kind: req.body.kind });
     await audit(db, { userId: req.user.id, action: 'courier_created', details: `#${id}`, ip: req.ip });
     return 'تمت إضافة الموصل.';
   }));
@@ -103,7 +103,7 @@ function adminRouter({ config, db, engine = null }) {
   router.post('/couriers/:id', action('/admin/couriers', async (req) => {
     const id = parseId(req.params.id);
     const active = req.body.active === '1';
-    await people.updateCourier(db, { id, name: req.body.name, phone: req.body.phone, active, branch: req.body.branch });
+    await people.updateCourier(db, { id, name: req.body.name, phone: req.body.phone, active, branch: req.body.branch, kind: req.body.kind });
     await audit(db, { userId: req.user.id, action: 'courier_updated', details: `#${id} active=${active ? 1 : 0}`, ip: req.ip });
     return 'تم حفظ التعديل.';
   }));

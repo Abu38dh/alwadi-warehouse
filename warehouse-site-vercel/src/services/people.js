@@ -114,28 +114,34 @@ function cleanPhone(value) {
   return s;
 }
 
-const listCouriers = (db, opts) => listNames(db, 'couriers', 'id, name, phone, active, branch, created_at', opts);
+// نوع اللي يستلم الطلب وقت التسليم: كل اسم إما مخرج أو سواق (ما يتكرر في القائمتين)
+const COURIER_KINDS = { outgoing: 'مخرج', driver: 'سواق' };
+const cleanKind = (v) => (Object.prototype.hasOwnProperty.call(COURIER_KINDS, String(v || '')) ? String(v) : null);
+
+const listCouriers = (db, opts) => listNames(db, 'couriers', 'id, name, phone, active, branch, kind, created_at', opts);
 const listWorkers = (db, opts) => listNames(db, 'workers', 'id, name, active, branch, created_at', opts);
 
-async function createCourier(db, { name, phone, branch }) {
+async function createCourier(db, { name, phone, branch, kind }) {
   const clean = cleanName(name);
   if (!clean) throw new PeopleError('اكتب اسم الموصل.');
+  const k = cleanKind(kind) || 'outgoing';
   const cleanedPhone = cleanPhone(phone);
   const b = cleanBranch(branch) || null;
   if (await nameTaken(db, 'couriers', clean, b)) throw new PeopleError(`الموصل "${clean}" موجود في القائمة${branchLabel(b)} من قبل.`);
-  const info = await db.prepare('INSERT INTO couriers (name, phone, active, branch, created_at) VALUES (?, ?, 1, ?, ?)').run(clean, cleanedPhone, b, new Date().toISOString());
+  const info = await db.prepare('INSERT INTO couriers (name, phone, active, branch, kind, created_at) VALUES (?, ?, 1, ?, ?, ?)').run(clean, cleanedPhone, b, k, new Date().toISOString());
   return Number(info.lastInsertRowid);
 }
 
-async function updateCourier(db, { id, name, phone, active, branch }) {
+async function updateCourier(db, { id, name, phone, active, branch, kind }) {
   const clean = cleanName(name);
   if (!clean) throw new PeopleError('اكتب اسم الموصل.');
   const cleanedPhone = cleanPhone(phone);
-  const row = await db.prepare('SELECT id, branch FROM couriers WHERE id = ?').get(id);
+  const row = await db.prepare('SELECT id, branch, kind FROM couriers WHERE id = ?').get(id);
   if (!row) throw new PeopleError('الموصل غير موجود.');
+  const k = cleanKind(kind) || row.kind || 'outgoing';
   const b = cleanBranch(branch) === undefined ? row.branch : cleanBranch(branch);
   if (await nameTaken(db, 'couriers', clean, b, id)) throw new PeopleError(`الموصل "${clean}" موجود في القائمة${branchLabel(b)} من قبل.`);
-  await db.prepare('UPDATE couriers SET name = ?, phone = ?, active = ?, branch = ? WHERE id = ?').run(clean, cleanedPhone, active ? 1 : 0, b, id);
+  await db.prepare('UPDATE couriers SET name = ?, phone = ?, active = ?, branch = ?, kind = ? WHERE id = ?').run(clean, cleanedPhone, active ? 1 : 0, b, k, id);
 }
 
 async function createWorker(db, { name, branch }) {
@@ -179,7 +185,29 @@ async function findOrCreateByName(db, table, name, max, branch = null) {
 }
 
 const findOrCreateWorker = (db, name, branch) => findOrCreateByName(db, 'workers', name, 60, branch);
-const findOrCreateCourier = (db, name, branch) => findOrCreateByName(db, 'couriers', name, 80, branch);
+/**
+ * اسم المخرج/السواق المكتوب وقت التسليم: نفس findOrCreateByName بس بالنوع.
+ * الاسم المسجّل بنوع ثاني ما ينستخدم (المخرج ما يصير سواق بالغلط).
+ */
+async function findOrCreateCourier(db, name, branch, kind) {
+  const k = cleanKind(kind);
+  const clean = cleanName(name, 80);
+  if (!clean) return null;
+  const existing = await db.prepare(`
+    SELECT id, name, active, branch, kind FROM couriers
+    WHERE name = ? COLLATE NOCASE AND (IFNULL(branch, '') = IFNULL(?, '') OR branch IS NULL)
+    ORDER BY branch IS NULL ASC LIMIT 1
+  `).get(clean, branch || null);
+  if (existing) {
+    if (k && existing.kind && existing.kind !== k) {
+      throw new PeopleError(`"${existing.name}" مسجّل ${COURIER_KINDS[existing.kind]}، مو ${COURIER_KINDS[k]}. اختر "${COURIER_KINDS[existing.kind]}" أو اكتب اسم ثاني.`);
+    }
+    if (!existing.active || (k && !existing.kind)) await db.prepare('UPDATE couriers SET active = 1, kind = IFNULL(kind, ?) WHERE id = ?').run(k, existing.id);
+    return { id: existing.id, name: existing.name, branch: existing.branch, kind: existing.kind || k };
+  }
+  const info = await db.prepare('INSERT INTO couriers (name, active, branch, kind, created_at) VALUES (?, 1, ?, ?, ?)').run(clean, branch || null, k || 'outgoing', new Date().toISOString());
+  return { id: Number(info.lastInsertRowid), name: clean, branch: branch || null, kind: k || 'outgoing' };
+}
 
 module.exports = {
   ROLES,
@@ -190,6 +218,7 @@ module.exports = {
   createUser,
   updateUser,
   setPassword,
+  COURIER_KINDS,
   listCouriers,
   createCourier,
   updateCourier,

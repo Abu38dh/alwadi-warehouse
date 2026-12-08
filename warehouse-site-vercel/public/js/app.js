@@ -459,12 +459,21 @@
     if (driver) { input.removeAttribute('required'); clearFieldError(input); } else input.setAttribute('required', '');
     var label = form.querySelector('[data-delivery-name]');
     if (label) label.textContent = checked ? (driver ? 'مين السواق؟' : 'مين المخرج؟') : 'مين استلم الطلب؟';
+    // الأسماء: كل نوع أسماءه بس (قبل ما يختار النوع ما تطلع أسماء)
+    var choices = form.querySelectorAll('.choice[data-kind]');
+    for (var i = 0; i < choices.length; i++) {
+      var kind = choices[i].getAttribute('data-kind');
+      var show = !!checked && (!kind || kind === checked.value);
+      choices[i].hidden = !show;
+      var radio = choices[i].querySelector('input[type="radio"]');
+      if (!show && radio && radio.checked) radio.checked = false;
+    }
   }
   document.addEventListener('change', function (event) {
     var el = event.target;
     if (el && el.hasAttribute && el.hasAttribute('data-delivery') && el.form) applyDelivery(el.form);
   });
-  Array.prototype.forEach.call(document.querySelectorAll('[data-delivery]'), function (el) { if (el.checked && el.form) applyDelivery(el.form); });
+  Array.prototype.forEach.call(document.querySelectorAll('form'), function (form) { if (form.querySelector('[data-delivery]')) applyDelivery(form); });
 
   // قبل التسليم: الصور كلها مع بعض لازم تكون أقل من حد فيرسيل
   document.addEventListener('submit', function (event) {

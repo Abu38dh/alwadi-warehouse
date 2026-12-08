@@ -145,7 +145,7 @@
         <% if (couriers.length) { %>
           <div class="choices choices-grid">
             <% couriers.forEach(function (c) { %>
-              <label class="choice">
+              <label class="choice" data-kind="<%= c.kind || '' %>">
                 <input type="radio" name="courier_id" value="<%= c.id %>">
                 <span class="choice-body"><span class="choice-title"><%= c.name %></span></span>
               </label>

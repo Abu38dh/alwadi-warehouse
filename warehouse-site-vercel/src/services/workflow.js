@@ -12,7 +12,7 @@
  *  - التصحيح: خطوة واحدة للخلف مع سبب (الصلاحية تُفحص في المسار: الإدارة فقط).
  */
 const { STATUS_LABELS } = require('./documents');
-const { findOrCreateWorker, findOrCreateCourier } = require('./people');
+const { findOrCreateWorker, findOrCreateCourier, PeopleError } = require('./people');
 const notifications = require('./notifications');
 const attachments = require('./attachments');
 
@@ -128,11 +128,20 @@ async function handOver(db, { docIds, courierId, courierName, deliveryType, user
     if (String(courierName || '').trim()) {
       // اسم مكتوب وقت التسليم: يُستخدم الموجود أو يُضاف لقائمة فرع المستند تلقائياً (بدون أي حساب)
       const first = await tx.prepare('SELECT branch FROM documents WHERE id = ?').get(ids[0]);
-      courier = await findOrCreateCourier(tx, courierName, first ? first.branch : null);
+      try {
+        courier = await findOrCreateCourier(tx, courierName, first ? first.branch : null, deliveryType);
+      } catch (err) {
+        if (err instanceof PeopleError) throw new WorkflowError('courier_kind', err.message);
+        throw err;
+      }
     } else {
-      courier = await tx.prepare('SELECT id, name, active, branch FROM couriers WHERE id = ?').get(Number(courierId) || 0);
+      courier = await tx.prepare('SELECT id, name, active, branch, kind FROM couriers WHERE id = ?').get(Number(courierId) || 0);
       if (!courier) throw new WorkflowError('courier_required', `اختر اسم ال${type.label} أو اكتبه.`);
       if (!courier.active) throw new WorkflowError('courier_inactive', `الموصل "${courier.name}" موقوف. اختر موصلاً آخر.`);
+      if (courier.kind && courier.kind !== deliveryType) {
+        const other = DELIVERY_TYPES[courier.kind] ? DELIVERY_TYPES[courier.kind].label : '';
+        throw new WorkflowError('courier_kind', `"${courier.name}" مسجّل ${other}، مو ${type.label}. اختر "${other}" أو اسم ثاني.`);
+      }
     }
     const at = new Date().toISOString();
     const update = tx.prepare("UPDATE documents SET status = 'handed_to_courier', handed_over_at = ?, handed_by_user_id = ?, courier_id = ?, delivery_type = ? WHERE id = ? AND status = 'prepared'");
