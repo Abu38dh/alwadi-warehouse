@@ -256,46 +256,109 @@
     }
   });
 
-  // زر "طباعة الفسح": يجيب الملف بنفس طريقة "فتح الفسح" (بيانات، مو تنزيل ملف — عشان برامج التنزيل
-  // مثل IDM ما تخطفه)، ويحطه في إطار مخفي داخل الصفحة ويفتح نافذة الطباعة على طول.
-  // لو المتصفح ما سمح بالطباعة من الإطار (بعض الجوالات): يفتح صفحة الفسح ويطبع منها.
+  // زر "طباعة الفسح": صفحات الفسح تتحوّل لصور داخل الصفحة نفسها (نفس طريقة "فتح الفسح")، ثم تنطبع الصفحة.
+  // ما ينفتح ملف PDF في المتصفح أبداً: برامج التنزيل (مثل IDM) ما تلقى شي تخطفه، والطباعة تشتغل على
+  // الكمبيوتر والجوال بنفس الشكل. الملف يجي "بيانات" (JSON) مو تنزيل ملف.
+  var PDFJS_DIR = '/static/vendor/pdfjs/';
+  var pdfjsReady = null;
+  function loadPdfjs() {
+    if (!pdfjsReady) {
+      pdfjsReady = import(PDFJS_DIR + 'legacy/build/pdf.min.mjs').then(function (lib) {
+        lib.GlobalWorkerOptions.workerSrc = PDFJS_DIR + 'legacy/build/pdf.worker.min.mjs';
+        return lib;
+      });
+      pdfjsReady.catch(function () { pdfjsReady = null; });
+    }
+    return pdfjsReady;
+  }
+  // صور الطباعة السابقة (لو انضغط الزر مرة ثانية)
+  function clearPrintPages() {
+    var old = document.getElementById('print-root');
+    if (!old) return;
+    var imgs = old.querySelectorAll('img');
+    for (var i = 0; i < imgs.length; i++) { try { URL.revokeObjectURL(imgs[i].src); } catch (e) {} }
+    old.parentNode.removeChild(old);
+  }
+  // دقة الطباعة: حوالي 200 نقطة بالبوصة لورقة A4 (واضحة بدون ما تثقل الجوال)
+  var PRINT_MAX_WIDTH = 1700;
+  function renderPage(pdf, n) {
+    return pdf.getPage(n).then(function (page) {
+      var base = page.getViewport({ scale: 1 });
+      var viewport = page.getViewport({ scale: Math.min(3, PRINT_MAX_WIDTH / base.width) });
+      var canvas = document.createElement('canvas');
+      canvas.width = Math.round(viewport.width);
+      canvas.height = Math.round(viewport.height);
+      return page.render({ canvas: canvas, viewport: viewport }).promise.then(function () {
+        return new Promise(function (resolve, reject) {
+          canvas.toBlob(function (blob) { if (blob) resolve(blob); else reject(new Error('canvas')); }, 'image/png');
+        });
+      });
+    });
+  }
   document.addEventListener('click', function (event) {
     var btn = event.target && event.target.closest ? event.target.closest('[data-print-pdf]') : null;
     if (!btn) return;
     event.preventDefault();
     if (btn.disabled) return;
     var dataUrl = btn.getAttribute('data-print-pdf');
-    var viewUrl = btn.getAttribute('data-view') || '';
     var label = btn.innerHTML;
     btn.disabled = true;
     btn.classList.add('is-sending');
     var done = function () { btn.disabled = false; btn.classList.remove('is-sending'); btn.innerHTML = label; };
-    var fail = function () { done(); if (viewUrl) window.location.href = viewUrl; };
-    fetch(dataUrl, { credentials: 'same-origin', headers: { accept: 'application/json' } })
-      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
-      .then(function (data) {
-        var bin = atob(data.base64 || '');
-        var bytes = new Uint8Array(bin.length);
-        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        var blobUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-        var old = document.getElementById('print-frame');
-        if (old) old.parentNode.removeChild(old);
-        var frame = document.createElement('iframe');
-        frame.id = 'print-frame';
-        frame.setAttribute('aria-hidden', 'true');
-        frame.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;';
-        frame.onload = function () {
-          setTimeout(function () {
-            try { frame.contentWindow.focus(); frame.contentWindow.print(); done(); }
-            catch (e) { fail(); }
-            // الملف المؤقت ينمسح بعد ما تخلص الطباعة
-            setTimeout(function () { URL.revokeObjectURL(blobUrl); }, 60000);
-          }, 400);
-        };
-        frame.src = blobUrl;
-        document.body.appendChild(frame);
-      })
-      .catch(fail);
+    clearPrintPages();
+    var root = document.createElement('div');
+    root.id = 'print-root';
+    root.setAttribute('aria-hidden', 'true');
+    Promise.all([
+      fetch(dataUrl, { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json', 'x-requested-with': 'fetch' } })
+        .then(function (r) {
+          if (r.status === 401) { window.location.href = '/login'; throw new Error('login'); }
+          if (!r.ok) throw new Error('http ' + r.status);
+          return r.json();
+        }),
+      loadPdfjs()
+    ]).then(function (res) {
+      var bin = atob(res[0].base64 || '');
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return res[1].getDocument({
+        data: bytes,
+        cMapUrl: PDFJS_DIR + 'cmaps/',
+        cMapPacked: true,
+        standardFontDataUrl: PDFJS_DIR + 'standard_fonts/',
+        wasmUrl: PDFJS_DIR + 'wasm/',
+        iccUrl: PDFJS_DIR + 'iccs/',
+        disableWorkerRendering: true
+      }).promise;
+    }).then(function (pdf) {
+      // الصفحات بالترتيب، وكل صفحة تجهز قبل اللي بعدها (ذاكرة الجوال)
+      var chain = Promise.resolve();
+      var loaded = [];
+      for (var n = 1; n <= pdf.numPages; n++) {
+        (function (pageNo) {
+          chain = chain.then(function () { return renderPage(pdf, pageNo); }).then(function (blob) {
+            var img = new Image();
+            img.className = 'print-page';
+            img.alt = '';
+            img.src = URL.createObjectURL(blob);
+            root.appendChild(img);
+            loaded.push(img.decode ? img.decode().catch(function () {}) : Promise.resolve());
+          });
+        })(n);
+      }
+      return chain.then(function () { return Promise.all(loaded); });
+    }).then(function () {
+      document.body.appendChild(root);
+      document.body.classList.add('printing');
+      done();
+      // مهلة قصيرة حتى يرسم المتصفح الصور قبل نافذة الطباعة
+      setTimeout(function () { window.print(); }, 150);
+    }).catch(function (err) {
+      if (err && err.message === 'login') return;
+      if (window.console) console.error(err);
+      done();
+      alert('تعذر تجهيز الفسح للطباعة. تأكد من الإنترنت وحاول مرة ثانية.');
+    });
   });
 
   // سند التسليم: صورة الجوال الكبيرة تتصغّر قبل الرفع (فيرسيل يرفض أي طلب أكبر من 4.5 ميقا)

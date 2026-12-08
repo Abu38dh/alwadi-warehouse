@@ -1109,3 +1109,16 @@ details + details { margin-top: 2px; }
   .tl-time { white-space: normal; }
 }
 .is-swapping { opacity: 0.55; transition: opacity 0.15s; pointer-events: none; }
+
+/* ---------- طباعة الفسح: صفحات الملف كصور تنضاف عند الضغط على "طباعة" (app.js) ---------- */
+#print-root { display: none; }
+@media print {
+  @page { margin: 6mm; }
+  html, body.printing { background: #fff !important; }
+  body.printing { margin: 0 !important; padding: 0 !important; }
+  /* وقت الطباعة: صفحات الفسح بس — بدون القائمة والأزرار وباقي الصفحة */
+  body.printing > *:not(#print-root) { display: none !important; }
+  body.printing #print-root { display: block !important; }
+  #print-root .print-page { display: block; width: 100%; height: auto; margin: 0; break-after: page; page-break-after: always; }
+  #print-root .print-page:last-child { break-after: auto; page-break-after: auto; }
+}
