@@ -68,9 +68,18 @@ async function addEvent(db, e) {
  * بدء التجهيز يحتاج اسم الموظف اللي يجهّز الطلب، و"تمت المراجعة" تحتاج اسم المشيك اللي شيّك عليه
  * (من القائمة أو اسم جديد يُضاف لقائمة فرع الفسح تلقائياً).
  */
-async function advance(db, { docId, expectedStatus, user, workerName, checkerName }) {
+/** عدد الطرود: رقم صحيح من 1 إلى 999 (يقبل الأرقام العربية) */
+function parseParcels(value) {
+  const s = String(value == null ? '' : value).trim().replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660));
+  if (!/^\d{1,3}$/.test(s)) return null;
+  const n = Number(s);
+  return n >= 1 && n <= 999 ? n : null;
+}
+
+async function advance(db, { docId, expectedStatus, user, workerName, checkerName, parcels }) {
   const step = NEXT_STEP[expectedStatus];
   if (!step) throw new WorkflowError('invalid_step', 'هذا الإجراء غير متاح لهذا المستند.');
+  const parcelsCount = step.to === 'prepared' ? parseParcels(parcels) : null;
   return db.transaction(async (tx) => {
     const at = new Date().toISOString();
     let worker = null;
@@ -89,11 +98,13 @@ async function advance(db, { docId, expectedStatus, user, workerName, checkerNam
       if (!docRow) throw new WorkflowError('status_changed', STATUS_CHANGED_MESSAGE);
       worker = await findOrCreateWorker(tx, checkerName, docRow.branch);
       if (!worker) throw new WorkflowError('checker_required', 'اختر اسم المشيك اللي شيّك على الطلب أو اكتبه.');
-      info = await tx.prepare("UPDATE documents SET status = 'prepared', prepared_at = ?, checker_worker_id = ? WHERE id = ? AND status = 'preparing'")
-        .run(at, worker.id, docId);
+      if (!parcelsCount) throw new WorkflowError('parcels_required', 'اكتب عدد الطرود (رقم من 1 إلى 999).');
+      info = await tx.prepare("UPDATE documents SET status = 'prepared', prepared_at = ?, checker_worker_id = ?, parcels_count = ? WHERE id = ? AND status = 'preparing'")
+        .run(at, worker.id, parcelsCount, docId);
     }
     if (info.changes !== 1) throw new WorkflowError('status_changed', STATUS_CHANGED_MESSAGE);
-    const eventId = await addEvent(tx, { documentId: docId, type: 'status_change', from: expectedStatus, to: step.to, userId: user.id, workerId: worker && worker.id, text: step.eventText, at });
+    const eventText = parcelsCount ? `${step.eventText} (${parcelsCount} ${parcelsCount === 1 ? 'طرد' : parcelsCount === 2 ? 'طردين' : parcelsCount <= 10 ? 'طرود' : 'طرد'})` : step.eventText;
+    const eventId = await addEvent(tx, { documentId: docId, type: 'status_change', from: expectedStatus, to: step.to, userId: user.id, workerId: worker && worker.id, text: eventText, at });
     await notifications.enqueueForEvent(tx, { docId, eventType: step.to, eventId });
     return { to: step.to, worker };
   });
@@ -156,7 +167,7 @@ async function correctBack(db, { docId, expectedStatus, reason, user }) {
     // بيانات المرحلة الملغاة تُفرَّغ من المستند (وتبقى محفوظة في السجل)
     const clear = {
       preparing: 'prep_started_at = NULL, preparer_user_id = NULL, preparer_worker_id = NULL',
-      prepared: 'prepared_at = NULL, checker_worker_id = NULL',
+      prepared: 'prepared_at = NULL, checker_worker_id = NULL, parcels_count = NULL',
       handed_to_courier: 'handed_over_at = NULL, handed_by_user_id = NULL, courier_id = NULL, delivery_type = NULL'
     }[expectedStatus];
     const info = await tx.prepare(`UPDATE documents SET status = ?, ${clear} WHERE id = ? AND status = ?`).run(to, docId, expectedStatus);
@@ -226,6 +237,7 @@ module.exports = {
   NEXT_STEP,
   PREVIOUS_STATUS,
   DELIVERY_TYPES,
+  parseParcels,
   STATUS_LABELS,
   WorkflowError,
   advance,

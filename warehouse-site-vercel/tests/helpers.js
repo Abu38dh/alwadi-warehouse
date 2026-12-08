@@ -99,6 +99,12 @@ function browser(base) {
         if (form.checker !== null) form.checker_name_new = 'مشيك';
         delete form.checker;
       }
+      // وعدد الطرود: الاختبارات القديمة = 1، إلا لو parcels_count: null
+      if (/^\/documents\/\d+\/advance$/.test(url) && form.expected_status === 'preparing') {
+        form = { ...form };
+        if (!('parcels_count' in form)) form.parcels_count = '1';
+        else if (form.parcels_count === null) delete form.parcels_count;
+      }
       // التسليم للموصل يحتاج سند (إجباري): الاختبارات ترفق صورة صغيرة تلقائياً، إلا لو receipt: null
       if (url === '/handover' && form.receipt !== null) {
         const fd = new FormData();

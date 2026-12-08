@@ -119,6 +119,8 @@
           <label for="checker_name_new" class="field-label">اسم المشيك:</label>
         <% } %>
         <input class="input" id="checker_name_new" name="checker_name_new" type="text" maxlength="60" autocomplete="off" placeholder="مثال: خالد" data-pairs-with="checker_name" data-need="اختر اسم المشيك اللي شيّك على الطلب أو اكتبه.">
+        <label for="parcels_count" class="field-label">عدد الطرود:</label>
+        <input class="input input-short" id="parcels_count" name="parcels_count" type="number" inputmode="numeric" min="1" max="999" step="1" required placeholder="مثال: 3" data-need="اكتب عدد الطرود.">
         <button type="submit" class="btn btn-success btn-block btn-big"><%- icon('clipboardCheck') %> تمت المراجعة</button>
       </form>
     <% } else if (doc.status === 'prepared') { %>
@@ -217,6 +219,7 @@
         <% if (doc.doc_no && doc.doc_no !== doc.sales_order_no) { %><div><dt>رقم الفسح</dt><dd><%= doc.doc_no %></dd></div><% } %>
         <% if (doc.sales_order_no) { %><div><dt>رقم أمر الشراء</dt><dd dir="ltr"><%= doc.sales_order_no %></dd></div><% } %>
         <% if (doc.items_count) { %><div><dt>الأصناف</dt><dd><%= doc.items_count %> صنف<% if (doc.items_qty) { %> · <%= doc.items_qty %> قطعة<% } %></dd></div><% } %>
+        <% if (doc.parcels_count) { %><div><dt>عدد الطرود</dt><dd><%= doc.parcels_count %></dd></div><% } %>
         <% if (doc.doc_date) { %><div><dt>تاريخ الفسح</dt><dd><%= doc.doc_date %></dd></div><% } %>
         <div><dt>وصل للمستودع</dt><dd><%= formatRiyadh(doc.received_at) %></dd></div>
         <% if (user.role === 'admin') { %>

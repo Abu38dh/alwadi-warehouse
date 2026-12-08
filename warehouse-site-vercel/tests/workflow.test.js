@@ -495,7 +495,7 @@ test('قاعدة موجودة من المرحلة 1 (فيها بيانات) تت
 
     await (await openDb({ dataDir })).close();
     db = new Database(path.join(dataDir, 'warehouse.sqlite'));
-    assert.deepEqual(db.prepare('SELECT name FROM schema_migrations ORDER BY name').all().map(r => r.name), ['001_init.sql', '002_workflow.sql', '003_workers.sql', '004_notifications.sql', '005_branches.sql', '006_branch_scoping.sql', '007_branch_names.sql', '008_documents_branch.sql', '009_generic_customer_names.sql', '010_attachments.sql', '011_items.sql', '012_file_chunks.sql', '013_engine_commands.sql', '014_checker_delivery.sql']);
+    assert.deepEqual(db.prepare('SELECT name FROM schema_migrations ORDER BY name').all().map(r => r.name), ['001_init.sql', '002_workflow.sql', '003_workers.sql', '004_notifications.sql', '005_branches.sql', '006_branch_scoping.sql', '007_branch_names.sql', '008_documents_branch.sql', '009_generic_customer_names.sql', '010_attachments.sql', '011_items.sql', '012_file_chunks.sql', '013_engine_commands.sql', '014_checker_delivery.sql', '015_parcels.sql']);
     assert.ok(db.prepare('PRAGMA table_info(document_events)').all().some(c => c.name === 'ref_event_id'));
     assert.ok(db.prepare('PRAGMA table_info(documents)').all().some(c => c.name === 'preparer_worker_id'));
     assert.equal(db.prepare('SELECT customer_number FROM documents WHERE id = 1').get().customer_number, '3339');
@@ -535,7 +535,7 @@ test('تمت المراجعة تحتاج اسم المشيك، ويطلع في �
     assert.equal(w.site.db.prepare('SELECT name FROM workers WHERE id = ?').get(d.checker_worker_id).name, 'خالد');
     page = await w.admin.html('/documents/1');
     assert.match(page, /المشيك: خالد/);
-    assert.match(page, /تمت المراجعة — شيّك عليه خالد/);
+    assert.match(page, /تمت المراجعة \(1 طرد\) — شيّك عليه خالد/);
 
     await w.admin.post('/documents/1/correct', { expected_status: 'prepared', reason: 'المشيك غلط' }, '/documents/1');
     assert.equal(w.doc(1).checker_worker_id, null, 'التصحيح يمسح المشيك');
@@ -573,5 +573,36 @@ test('التسليم: لازم نوع التوصيل — المخرج اسمه +
     r = await w.store.postAndFollow('/handover', { doc_ids: 3, courier_name: 'بندر', delivery_type: 'plane', receipt: null }, '/documents/3');
     assert.match(r.html, /اختر نوع التوصيل/);
     assert.equal(w.doc(3).status, 'prepared');
+  } finally { await w.site.close(); }
+});
+
+test('عدد الطرود وقت "تمت المراجعة"، وبعد الاكتمال الأسماء وعدد الطرود تروح للورقة (العرض والطباعة)', async () => {
+  const w = await world();
+  try {
+    await w.advance(w.store, 1, 'received', 'أحمد');
+    assert.match(await w.store.html('/documents/1'), /name="parcels_count"/);
+    for (const bad of [null, '0', 'abc', '1000', '-2']) {
+      const r = await w.store.postAndFollow('/documents/1/advance', { expected_status: 'preparing', checker_name_new: 'خالد', parcels_count: bad }, '/documents/1');
+      assert.match(r.html, /اكتب عدد الطرود/, `قيمة ${bad} مرفوضة`);
+      assert.equal(w.doc(1).status, 'preparing');
+    }
+    await w.store.postAndFollow('/documents/1/advance', { expected_status: 'preparing', checker_name_new: 'خالد', parcels_count: '٣' }, '/documents/1');
+    assert.equal(w.doc(1).parcels_count, 3, 'الأرقام العربية تنقبل');
+    assert.match(await w.admin.html('/documents/1'), /<dt>عدد الطرود<\/dt><dd>3<\/dd>/);
+    assert.match(await w.admin.html('/documents/1'), /تمت المراجعة \(3 طرود\)/);
+
+    // قبل الاكتمال: ما فيه كتابة على الورقة
+    let data = await (await w.admin.get('/documents/1/pdf-data')).json();
+    assert.equal(data.stamp, null);
+
+    await w.store.post('/handover', { doc_ids: 1, courier_name: 'بندر', delivery_type: 'driver', receipt: null }, '/documents/1');
+    data = await (await w.admin.get('/documents/1/pdf-data')).json();
+    assert.deepEqual(data.stamp, { preparer: 'أحمد', checker: 'خالد', sender: 'بندر (سواق)', parcels: 3 });
+
+    // التصحيح يرجّع: الورقة ترجع بدون كتابة، والتصحيح لورا "تمت المراجعة" يمسح عدد الطرود
+    await w.admin.post('/documents/1/correct', { expected_status: 'handed_to_courier', reason: 'غلط' }, '/documents/1');
+    assert.equal((await (await w.admin.get('/documents/1/pdf-data')).json()).stamp, null);
+    await w.admin.post('/documents/1/correct', { expected_status: 'prepared', reason: 'العدد غلط' }, '/documents/1');
+    assert.equal(w.doc(1).parcels_count, null);
   } finally { await w.site.close(); }
 });

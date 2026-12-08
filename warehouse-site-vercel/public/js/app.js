@@ -287,7 +287,7 @@
   }
   // دقة الطباعة: حوالي 200 نقطة بالبوصة لورقة A4 (واضحة بدون ما تثقل الجوال)
   var PRINT_MAX_WIDTH = 1700;
-  function renderPage(pdf, n) {
+  function renderPage(pdf, n, stamp) {
     return pdf.getPage(n).then(function (page) {
       var base = page.getViewport({ scale: 1 });
       var viewport = page.getViewport({ scale: Math.min(3, PRINT_MAX_WIDTH / base.width) });
@@ -295,6 +295,11 @@
       canvas.width = Math.round(viewport.width);
       canvas.height = Math.round(viewport.height);
       return page.render({ canvas: canvas, viewport: viewport }).promise.then(function () {
+        // الفسح المكتمل: الأسماء وعدد الطرود على آخر صفحة (stamp.js)
+        if (stamp && n === pdf.numPages && window.ClearanceStamp) {
+          return window.ClearanceStamp.draw(page, canvas, viewport, stamp).catch(function (e) { if (window.console) console.error(e); });
+        }
+      }).then(function () {
         return new Promise(function (resolve, reject) {
           canvas.toBlob(function (blob) { if (blob) resolve(blob); else reject(new Error('canvas')); }, 'image/png');
         });
@@ -312,6 +317,7 @@
     btn.classList.add('is-sending');
     var done = function () { btn.disabled = false; btn.classList.remove('is-sending'); btn.innerHTML = label; };
     clearPrintPages();
+    var stamp = null;
     var root = document.createElement('div');
     root.id = 'print-root';
     root.setAttribute('aria-hidden', 'true');
@@ -324,6 +330,7 @@
         }),
       loadPdfjs()
     ]).then(function (res) {
+      stamp = res[0].stamp || null;
       var bin = atob(res[0].base64 || '');
       var bytes = new Uint8Array(bin.length);
       for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -342,7 +349,7 @@
       var loaded = [];
       for (var n = 1; n <= pdf.numPages; n++) {
         (function (pageNo) {
-          chain = chain.then(function () { return renderPage(pdf, pageNo); }).then(function (blob) {
+          chain = chain.then(function () { return renderPage(pdf, pageNo, stamp); }).then(function (blob) {
             var img = new Image();
             img.className = 'print-page';
             img.alt = '';

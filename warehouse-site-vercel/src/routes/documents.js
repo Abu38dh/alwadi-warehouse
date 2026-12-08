@@ -167,7 +167,7 @@ function documentsRouter({ config, db }) {
     // اسم جديد مكتوب يتقدم على الاسم المختار من القائمة
     const workerName = String(req.body.worker_name_new || '').trim() || String(req.body.worker_name || '').trim();
     const checkerName = String(req.body.checker_name_new || '').trim() || String(req.body.checker_name || '').trim();
-    const result = await workflow.advance(db, { docId: doc.id, expectedStatus: String(req.body.expected_status || ''), user: req.user, workerName, checkerName });
+    const result = await workflow.advance(db, { docId: doc.id, expectedStatus: String(req.body.expected_status || ''), user: req.user, workerName, checkerName, parcels: req.body.parcels_count });
     if (!result.worker) return null;
     return result.to === 'preparing' ? `بدأ التجهيز — يجهّزه ${result.worker.name}.` : `تمت المراجعة — المشيك ${result.worker.name}.`;
   }));
@@ -211,6 +211,21 @@ function documentsRouter({ config, db }) {
   }));
 
   /** ملف المستند: آخر نسخة، أو نسخة محددة (?v=2). null إذا لم يوجد أو غير مسموح */
+  /**
+   * بعد ما يكتمل الفسح (سُلّم): الأسماء وعدد الطرود تنكتب على الورقة نفسها في العرض والطباعة
+   * (جنب "قام بالتجهيز" و"قام بالمراجعة" و"قام بالارسال"). قبل الاكتمال: ما ينكتب شي.
+   */
+  function paperStamp(doc) {
+    if (!doc || doc.status !== 'handed_to_courier') return null;
+    const kind = doc.delivery_type === 'driver' ? 'سواق' : doc.delivery_type === 'outgoing' ? 'مخرج' : '';
+    return {
+      preparer: doc.preparer_name || '',
+      checker: doc.checker_name || '',
+      sender: doc.courier_name ? (kind ? `${doc.courier_name} (${kind})` : doc.courier_name) : '',
+      parcels: doc.parcels_count || null
+    };
+  }
+
   async function findFile(req, { withData = true } = {}) {
     const doc = await visibleDoc(req);
     if (!doc) return null;
@@ -247,7 +262,7 @@ function documentsRouter({ config, db }) {
     const found = await findFile(req);
     if (!found) return next();
     res.set('Cache-Control', 'private, no-store');
-    res.json({ ok: true, version: found.file.version, size: found.file.size, base64: found.data.toString('base64') });
+    res.json({ ok: true, version: found.file.version, size: found.file.size, base64: found.data.toString('base64'), stamp: paperStamp(found.doc) });
   });
 
   // الملف نفسه (للتنزيل أو للفتح المباشر)

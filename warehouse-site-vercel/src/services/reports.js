@@ -95,7 +95,7 @@ async function loadDocs(db, p, branch) {
   const b = docs.branchWhere(branch);
   return (await db.prepare(`
     SELECT d.id, d.doc_no, d.doc_type, d.customer_number, d.customer_name, d.status, d.branch,
-           d.received_at, d.prep_started_at, d.prepared_at, d.handed_over_at, d.has_open_shortage, d.items_count, d.items_qty,
+           d.received_at, d.prep_started_at, d.prepared_at, d.handed_over_at, d.has_open_shortage, d.items_count, d.items_qty, d.parcels_count,
            w.name AS worker_name, w.branch AS worker_branch, c.name AS courier_name, ck.name AS checker_name, d.delivery_type
     FROM documents d
     LEFT JOIN workers w ON w.id = d.preparer_worker_id
@@ -289,13 +289,13 @@ const fmtMin = (m) => (m == null ? '' : Math.round(m));
 /** صفوف ملف Excel: فسح لكل صف (كل فسح وصل في الفترة) */
 function excelRows(report, statusLabels, formatRiyadh) {
   const headers = ['الفسح', 'الفرع', 'رقم العميل', 'اسم العميل', 'الحالة الحالية', 'وصل', 'بدأ التجهيز', 'تمت المراجعة', 'سُلّم للموصل',
-    'الموظف', 'المشيك', 'نوع التوصيل', 'الموصل', 'الأصناف', 'القطع', 'انتظر قبل التجهيز (دقيقة)', 'مدة التجهيز (دقيقة)', 'من الوصول للتسليم (دقيقة)', 'نقص مفتوح'];
+    'الموظف', 'المشيك', 'نوع التوصيل', 'الموصل', 'عدد الطرود', 'الأصناف', 'القطع', 'انتظر قبل التجهيز (دقيقة)', 'مدة التجهيز (دقيقة)', 'من الوصول للتسليم (دقيقة)', 'نقص مفتوح'];
   const rows = report.documents.filter(d => inRange(d.received_at, report.period)).map(d => [
     d.title, d.branch || '', d.customer_number || '', d.customer_name || '', statusLabels[d.status] || d.status,
     formatRiyadh(d.received_at), formatRiyadh(d.prep_started_at), formatRiyadh(d.prepared_at), formatRiyadh(d.handed_over_at),
-    d.worker_name || '', d.checker_name || '', d.delivery_type === 'driver' ? 'سواق' : d.delivery_type === 'outgoing' ? 'مخرج' : '', d.courier_name || '', d.items_count || '', d.items_qty || '', fmtMin(d.waitMinutes), fmtMin(d.prepMinutes), fmtMin(d.totalMinutes), d.has_open_shortage ? 'نعم' : ''
+    d.worker_name || '', d.checker_name || '', d.delivery_type === 'driver' ? 'سواق' : d.delivery_type === 'outgoing' ? 'مخرج' : '', d.courier_name || '', d.parcels_count || '', d.items_count || '', d.items_qty || '', fmtMin(d.waitMinutes), fmtMin(d.prepMinutes), fmtMin(d.totalMinutes), d.has_open_shortage ? 'نعم' : ''
   ]);
-  return { headers, rows, widths: [14, 10, 12, 26, 14, 17, 17, 17, 17, 14, 14, 12, 14, 9, 9, 14, 14, 16, 10] };
+  return { headers, rows, widths: [14, 10, 12, 26, 14, 17, 17, 17, 17, 14, 14, 12, 14, 10, 9, 9, 14, 14, 16, 10] };
 }
 
 /** ورقة Excel الثانية: إنتاجية كل موظف في الفترة */

@@ -294,7 +294,7 @@ function receiptHtml(c, order, courier) {
     if (c.plan === 'preparing') { console.log(`→ #${c.id} قيد التجهيز (${worker})`); return; }
     // المشيك: موظف ثاني من نفس الفرع (غير اللي جهّز)
     const checker = b.workers.find(x => x !== worker) || worker;
-    const fin = await s.post(`${doc}/advance`, { expected_status: 'preparing', checker_name: checker }, doc);
+    const fin = await s.post(`${doc}/advance`, { expected_status: 'preparing', checker_name: checker, parcels_count: String(1 + (c.id % 4)) }, doc);
     if (!/تمت المراجعة/.test(fin.text)) throw new Error(`تمت المراجعة #${c.id} فشل: ${fin.text}`);
     if (c.plan === 'ready') { console.log(`→ #${c.id} جاهز (المشيك ${checker})`); return; }
     // التسليم: مخرج (اسمه + سند) أو سواق (اسمه بس)

@@ -229,3 +229,25 @@ test('ملفات الواجهة بدون import/export في أول السطر (�
     assert.doesNotMatch(src, /^\s*(import\s[^(]|export\s)/m, `${f}: استخدم import() بدل import في أول الملف`);
   }
 });
+
+test('الكتابة على الورقة: تلقى خانات "التجهيز/المراجعة/الارسال" في نماذج قائمة الفسوحات الحقيقية', async () => {
+  const fs = require('fs');
+  const path = require('path');
+  const { pathToFileURL } = require('url');
+  const pdfjs = await import(pathToFileURL(require.resolve('pdfjs-dist/legacy/build/pdf.mjs')).href);
+  global.window = global.window || {};
+  require('../public/js/stamp.js');
+  const S = global.window.ClearanceStamp;
+  const samples = path.join(__dirname, '..', '..', 'inovces', 'samples');
+  for (const f of ['clearance_list_1054.pdf', 'clearance_list_items_15.pdf', 'clearance_list_form_0004.pdf']) {
+    const file = path.join(samples, f);
+    if (!fs.existsSync(file)) continue;
+    const pdf = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(file)), verbosity: 0 }).promise;
+    const page = await pdf.getPage(pdf.numPages);
+    const found = S._findLabels(S._textRows((await page.getTextContent()).items));
+    assert.ok(found, `${f}: لقى صف الخانات`);
+    assert.deepEqual(Object.keys(found.found).sort(), ['checker', 'preparer', 'sender'], f);
+  }
+  const plain = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(path.join(samples, 'sample_clearance.pdf'))), verbosity: 0 }).promise;
+  assert.equal(S._findLabels(S._textRows((await (await plain.getPage(1)).getTextContent()).items)), null, 'ورقة بدون خانات: سطر أسفل الصفحة');
+});

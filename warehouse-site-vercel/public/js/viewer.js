@@ -83,6 +83,10 @@ async function load(container) {
     canvas.setAttribute('aria-label', `الصفحة ${n}`);
     container.appendChild(canvas);
     await page.render({ canvas, viewport }).promise;
+    // الفسح المكتمل: الأسماء وعدد الطرود على آخر صفحة (stamp.js)
+    if (data.stamp && n === pdf.numPages && window.ClearanceStamp) {
+      try { await window.ClearanceStamp.draw(page, canvas, viewport, data.stamp); } catch (e) { console.error(e); }
+    }
   }
   container.dataset.rendered = String(pdf.numPages);
   setStatus(container, '');
