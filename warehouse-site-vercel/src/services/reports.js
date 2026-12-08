@@ -288,7 +288,7 @@ const fmtMin = (m) => (m == null ? '' : Math.round(m));
 
 /** صفوف ملف Excel: فسح لكل صف (كل فسح وصل في الفترة) */
 function excelRows(report, statusLabels, formatRiyadh) {
-  const headers = ['الفسح', 'الفرع', 'رقم العميل', 'اسم العميل', 'الحالة الحالية', 'وصل', 'بدأ التجهيز', 'تم التجهيز', 'سُلّم للموصل',
+  const headers = ['الفسح', 'الفرع', 'رقم العميل', 'اسم العميل', 'الحالة الحالية', 'وصل', 'بدأ التجهيز', 'تمت المراجعة', 'سُلّم للموصل',
     'الموظف', 'المشيك', 'نوع التوصيل', 'الموصل', 'الأصناف', 'القطع', 'انتظر قبل التجهيز (دقيقة)', 'مدة التجهيز (دقيقة)', 'من الوصول للتسليم (دقيقة)', 'نقص مفتوح'];
   const rows = report.documents.filter(d => inRange(d.received_at, report.period)).map(d => [
     d.title, d.branch || '', d.customer_number || '', d.customer_name || '', statusLabels[d.status] || d.status,

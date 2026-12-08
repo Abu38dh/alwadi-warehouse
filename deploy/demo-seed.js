@@ -295,7 +295,7 @@ function receiptHtml(c, order, courier) {
     // المشيك: موظف ثاني من نفس الفرع (غير اللي جهّز)
     const checker = b.workers.find(x => x !== worker) || worker;
     const fin = await s.post(`${doc}/advance`, { expected_status: 'preparing', checker_name: checker }, doc);
-    if (!/شيّك عليه/.test(fin.text)) throw new Error(`تم التجهيز #${c.id} فشل: ${fin.text}`);
+    if (!/تمت المراجعة/.test(fin.text)) throw new Error(`تمت المراجعة #${c.id} فشل: ${fin.text}`);
     if (c.plan === 'ready') { console.log(`→ #${c.id} جاهز (المشيك ${checker})`); return; }
     // التسليم: مخرج (اسمه + سند) أو سواق (اسمه بس)
     const delivery = c.delivery || 'outgoing';

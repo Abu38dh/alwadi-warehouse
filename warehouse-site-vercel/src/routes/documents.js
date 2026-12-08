@@ -162,14 +162,14 @@ function documentsRouter({ config, db }) {
     if (!await attachments.sendFile(res, db, att, { download: req.query.download === '1' })) return next();
   });
 
-  // الخطوة التالية: بدء التجهيز / تم التجهيز. الحالة التي رآها المستخدم تُرسل مع الطلب (حماية الضغطتين)
+  // الخطوة التالية: بدء التجهيز / تمت المراجعة. الحالة التي رآها المستخدم تُرسل مع الطلب (حماية الضغطتين)
   router.post('/:id/advance', action(async (req, doc) => {
     // اسم جديد مكتوب يتقدم على الاسم المختار من القائمة
     const workerName = String(req.body.worker_name_new || '').trim() || String(req.body.worker_name || '').trim();
     const checkerName = String(req.body.checker_name_new || '').trim() || String(req.body.checker_name || '').trim();
     const result = await workflow.advance(db, { docId: doc.id, expectedStatus: String(req.body.expected_status || ''), user: req.user, workerName, checkerName });
     if (!result.worker) return null;
-    return result.to === 'preparing' ? `بدأ التجهيز — يجهّزه ${result.worker.name}.` : `تم التجهيز — شيّك عليه ${result.worker.name}.`;
+    return result.to === 'preparing' ? `بدأ التجهيز — يجهّزه ${result.worker.name}.` : `تمت المراجعة — المشيك ${result.worker.name}.`;
   }));
 
   // الإدارة تصحح رقم العميل (فسح بياناته ناقصة أو رقم عميله غلط)

@@ -33,7 +33,7 @@ async function world({ docs = 1 } = {}) {
 // الحالات
 // ==========================================================
 
-test('دورة المستند كاملة: وصل ← قيد التجهيز ← تم التجهيز ← سُلّم للموصل، وكل خطوة في السجل باسم صاحبها', async () => {
+test('دورة المستند كاملة: وصل ← قيد التجهيز ← تمت المراجعة ← سُلّم للموصل، وكل خطوة في السجل باسم صاحبها', async () => {
   const w = await world();
   try {
     const courierId = await w.addCourier('موصل التجربة', '0500000001');
@@ -46,7 +46,7 @@ test('دورة المستند كاملة: وصل ← قيد التجهيز ← �
     let r = await w.advance(w.store, 1, 'received');
     assert.equal(r.location, '/documents/1');
     assert.match(r.html, /قيد التجهيز/);
-    assert.match(r.html, /تم التجهيز/, 'زر الخطوة التالية');
+    assert.match(r.html, /تمت المراجعة/, 'زر الخطوة التالية');
     assert.equal(w.doc(1).status, 'preparing');
     assert.equal(w.doc(1).preparer_user_id, storeId);
     assert.ok(w.doc(1).prep_started_at);
@@ -514,7 +514,7 @@ test('قاعدة موجودة من المرحلة 1 (فيها بيانات) تت
 // المشيك + نوع التوصيل (مخرج / سواق)
 // ==========================================================
 
-test('تم التجهيز يحتاج اسم المشيك، ويطلع في صفحة الفسح والسجل، والتصحيح يمسحه', async () => {
+test('تمت المراجعة تحتاج اسم المشيك، ويطلع في صفحة الفسح والسجل، والتصحيح يمسحه', async () => {
   const w = await world();
   try {
     await w.advance(w.store, 1, 'received', 'أحمد');
@@ -529,13 +529,13 @@ test('تم التجهيز يحتاج اسم المشيك، ويطلع في صف�
     assert.equal(w.doc(1).status, 'preparing');
 
     r = await w.store.postAndFollow('/documents/1/advance', { expected_status: 'preparing', checker_name_new: 'خالد' }, '/documents/1');
-    assert.match(r.html, /تم التجهيز — شيّك عليه خالد/);
+    assert.match(r.html, /تمت المراجعة — المشيك خالد/);
     const d = w.doc(1);
     assert.equal(d.status, 'prepared');
     assert.equal(w.site.db.prepare('SELECT name FROM workers WHERE id = ?').get(d.checker_worker_id).name, 'خالد');
     page = await w.admin.html('/documents/1');
     assert.match(page, /المشيك: خالد/);
-    assert.match(page, /تم التجهيز — شيّك عليه خالد/);
+    assert.match(page, /تمت المراجعة — شيّك عليه خالد/);
 
     await w.admin.post('/documents/1/correct', { expected_status: 'prepared', reason: 'المشيك غلط' }, '/documents/1');
     assert.equal(w.doc(1).checker_worker_id, null, 'التصحيح يمسح المشيك');

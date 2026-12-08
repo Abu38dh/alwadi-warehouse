@@ -50,7 +50,7 @@
     <% var steps = [
       { label: 'وصل للمستودع', at: doc.received_at, who: '' },
       { label: 'قيد التجهيز', at: doc.prep_started_at, who: doc.preparer_name ? ('يجهّزه: ' + doc.preparer_name) : '' },
-      { label: 'تم التجهيز', at: doc.prepared_at, who: doc.checker_name ? ('المشيك: ' + doc.checker_name) : '' },
+      { label: 'تمت المراجعة', at: doc.prepared_at, who: doc.checker_name ? ('المشيك: ' + doc.checker_name) : '' },
       { label: 'سُلّم للموصل', at: doc.handed_over_at, who: doc.courier_name ? ((doc.delivery_type === 'driver' ? 'السواق: ' : doc.delivery_type === 'outgoing' ? 'المخرج: ' : 'الموصل: ') + doc.courier_name) : '' }
     ]; %>
     <section class="card step-card">
@@ -98,7 +98,7 @@
         <button type="submit" class="btn btn-primary btn-block btn-big"><%- icon('package') %> بدء التجهيز</button>
       </form>
     <% } else if (doc.status === 'preparing') { %>
-      <%# تم التجهيز: اسم المشيك اللي شيّك على الطلب (غير اللي جهّزه) %>
+      <%# تمت المراجعة: اسم المشيك اللي شيّك على الطلب (غير اللي جهّزه) %>
       <% var checkers = workers.filter(function (w) { return w.name !== doc.preparer_name; }); %>
       <form method="post" action="/documents/<%= doc.id %>/advance" class="card action-card next-step" data-once>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -119,7 +119,7 @@
           <label for="checker_name_new" class="field-label">اسم المشيك:</label>
         <% } %>
         <input class="input" id="checker_name_new" name="checker_name_new" type="text" maxlength="60" autocomplete="off" placeholder="مثال: خالد" data-pairs-with="checker_name" data-need="اختر اسم المشيك اللي شيّك على الطلب أو اكتبه.">
-        <button type="submit" class="btn btn-success btn-block btn-big"><%- icon('clipboardCheck') %> تم التجهيز</button>
+        <button type="submit" class="btn btn-success btn-block btn-big"><%- icon('clipboardCheck') %> تمت المراجعة</button>
       </form>
     <% } else if (doc.status === 'prepared') { %>
       <%# التسليم للموصل: من هنا مباشرة (اختيار الموصل أو كتابة اسمه) %>
@@ -270,7 +270,7 @@
                 <% } else if (e.type === 'shortage') { %><span class="tag tag-danger">نقص</span> <%= e.text %>
                 <% } else if (e.type === 'shortage_closed') { %><span class="tag tag-success">إقفال نقص</span> <%= e.text %>
                 <% } else if (e.type === 'correction') { %><span class="tag tag-warn">تصحيح</span> رجعت الحالة من "<%= statusLabels[e.from_status] %>" إلى "<%= statusLabels[e.to_status] %>" — السبب: <%= e.text %>
-                <% } else { %><%= e.text || e.type %><% if (e.courier_name) { %>: <%= e.courier_name %><% } %><% if (e.worker_name) { %> — <%= e.to_status === 'prepared' ? 'شيّك عليه' : 'يجهّزه' %> <%= e.worker_name %><% } %><% } %>
+                <% } else { %><%= e.text === 'تم التجهيز' ? 'تمت المراجعة' : (e.text || e.type) %><% if (e.courier_name) { %>: <%= e.courier_name %><% } %><% if (e.worker_name) { %> — <%= e.to_status === 'prepared' ? 'شيّك عليه' : 'يجهّزه' %> <%= e.worker_name %><% } %><% } %>
               </div>
               <div class="timeline-meta">
                 <%= formatRiyadh(e.created_at) %><% if (e.user_name && user.role === 'admin') { %> · <%= e.user_name %><% } %>

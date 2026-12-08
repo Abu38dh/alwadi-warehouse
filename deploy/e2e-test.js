@@ -266,7 +266,7 @@ const RECEIPT = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.all
       // الحالة تنقرأ من صفحة الإدارة (نموذج التصحيح فيه الحالة الحالية دائماً؛ صفحة المسؤول ما فيها لما يكون جاهز)
       const adv2 = await jeddah.post(`/documents/${docMain}/advance`, { expected_status: 'preparing', checker_name_new: 'موظف تجربة' }, `/documents/${docMain}`);
       const st2 = statusOf(await admin.html(`/documents/${docMain}`));
-      record('F7', 'الحالات', 'تم التجهيز', st2 === 'prepared', `${st2} — ${adv2.flash ? adv2.flash.text : ''}`);
+      record('F7', 'الحالات', 'تمت المراجعة', st2 === 'prepared', `${st2} — ${adv2.flash ? adv2.flash.text : ''}`);
 
       const noReceipt = new FormData();
       noReceipt.append('doc_ids', String(docMain)); noReceipt.append('delivery_type', 'outgoing'); noReceipt.append('courier_name', 'موصل تجربة');

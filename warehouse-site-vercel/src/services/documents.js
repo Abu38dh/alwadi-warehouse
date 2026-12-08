@@ -11,7 +11,7 @@ const STATUSES = ['received', 'preparing', 'prepared', 'handed_to_courier'];
 const STATUS_LABELS = {
   received: 'وصل للمستودع',
   preparing: 'قيد التجهيز',
-  prepared: 'تم التجهيز',
+  prepared: 'تمت المراجعة',
   handed_to_courier: 'سُلّم للموصل'
 };
 // التبويبات في صفحة المستندات (المفتوحة فقط) — مع شرح قصير لكل مرحلة

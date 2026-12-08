@@ -58,7 +58,7 @@ test('تقرير اليوم: وصل وتجهّز وانسلّم، الموظفي
     assert.match(html, /<h1>التقارير<\/h1>/);
     const kpi = (label) => new RegExp(`${label}</span><span class="rep-stage-value">(\\d+)<`).exec(html)[1];
     assert.equal(kpi('وصل للمستودع'), '3');
-    assert.equal(kpi('تم التجهيز'), '2');
+    assert.equal(kpi('تمت المراجعة'), '2');
     assert.equal(kpi('سُلّم للموصل'), '1');
     assert.match(html, /<strong>محمد<\/strong><span class="rep-cell-sub">فرع جدة<\/span><\/td>\s*<td class="num">2<\/td>\s*<td class="num"><span class="rep-count">—</, 'محمد جهّز اثنين (بدون جدول أصناف = شرطة)');
     assert.match(html, /<strong>ناصر<\/strong><span class="rep-cell-sub">فرع جدة<\/span><\/td>\s*<td class="num">1<\/td>\s*<td class="num">—<\/td>\s*<td class="num"><span class="rep-count">1</, 'ناصر استلم واحد كمخرج');

@@ -15,7 +15,7 @@ const EVENTS = ['received', 'preparing', 'prepared', 'handed_to_courier'];
 const EVENT_LABELS = {
   received: 'وصل الطلب للمستودع',
   preparing: 'بدأ تجهيز الطلب',
-  prepared: 'انتهى تجهيز الطلب',
+  prepared: 'تمت مراجعة الطلب',
   handed_to_courier: 'تم شحن الطلب (سُلّم للموصل)'
 };
 const STATE_LABELS = {

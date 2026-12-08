@@ -8,7 +8,7 @@
     <% } else if (status === 'all') { %><strong>ما فيه فسوحات</strong>
     <% } else if (status === 'received') { %><strong>ما فيه فسوحات وصلت للمستودع</strong>
     <% } else if (status === 'preparing') { %><strong>ما فيه فسوحات قيد التجهيز</strong>
-    <% } else if (status === 'prepared') { %><strong>ما فيه فسوحات تم تجهيزها</strong>
+    <% } else if (status === 'prepared') { %><strong>ما فيه فسوحات تمت مراجعتها</strong>
     <% } else { %><strong>ما فيه فسوحات سُلّمت للموصل</strong><% } %>
   </div>
 <% } else { %>
@@ -21,7 +21,7 @@
       <% var steps = [
         { label: 'وصل للمستودع', at: d.received_at, who: '' },
         { label: 'قيد التجهيز', at: d.prep_started_at, who: d.preparer_name || '' },
-        { label: 'تم التجهيز', at: d.prepared_at, who: '' },
+        { label: 'تمت المراجعة', at: d.prepared_at, who: '' },
         { label: 'سُلّم للموصل', at: d.handed_over_at, who: d.courier_name || '' }
       ]; %>
       <a class="tl-row" href="/documents/<%= d.id %>">
