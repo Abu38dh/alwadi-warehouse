@@ -57,7 +57,7 @@ test('دورة المستند كاملة: وصل ← قيد التجهيز ← �
     // التسليم من صفحة الفسح نفسها: نموذج فيه الموصلين وزر "تسليم للموصل"
     assert.match(r.html, /<form method="post" action="\/handover" class="card action-card handover-form"/, 'نموذج التسليم في صفحة الفسح');
     assert.match(r.html, /name="doc_ids" value="1"/);
-    assert.match(r.html, /موصل التجربة/);
+    assert.match(r.html, /name="courier_name"/, "خانة كتابة الاسم");
     assert.equal((await w.store.get('/handover?ids=1')).headers.get('location'), '/documents/1', 'الرابط القديم يفتح صفحة الفسح');
 
     const done = await w.store.postAndFollow('/handover', { courier_id: courierId, doc_ids: [1] }, '/documents/1');
@@ -166,16 +166,15 @@ test('التسليم يحتاج موصلاً فعّالاً من القائمة 
     await w.prepare(1);
 
     const page = await w.store.html('/documents/1');
-    assert.match(page, /موصل فعّال/);
     assert.doesNotMatch(page, /موصل موقوف/, 'الموقوف لا يظهر في نموذج التسليم');
 
     let r = await w.store.postAndFollow('/handover', { courier_id: stopped, doc_ids: [1] }, '/documents/1');
     assert.equal(r.location, '/documents/1', 'الخطأ يرجع لصفحة الفسح');
     assert.match(r.html, /موقوف/);
     r = await w.store.postAndFollow('/handover', { doc_ids: [1] }, '/documents/1');
-    assert.match(r.html, /اختر اسم المخرج/);
+    assert.match(r.html, /اكتب اسم المخرج/);
     r = await w.store.postAndFollow('/handover', { courier_id: 9999, doc_ids: [1] }, '/documents/1');
-    assert.match(r.html, /اختر اسم المخرج/);
+    assert.match(r.html, /اكتب اسم المخرج/);
     r = await w.store.postAndFollow('/handover', { courier_id: active }, '/documents/1');
     assert.match(r.html, /حدّد مستنداً/);
     assert.equal(w.doc(1).status, 'prepared');
@@ -525,7 +524,7 @@ test('تمت المراجعة تحتاج اسم المشيك، ويطلع في �
 
     // بدون مشيك: ما يتقدّم
     let r = await w.store.postAndFollow('/documents/1/advance', { expected_status: 'preparing', checker: null }, '/documents/1');
-    assert.match(r.html, /اختر اسم المشيك/);
+    assert.match(r.html, /اكتب اسم المشيك/);
     assert.equal(w.doc(1).status, 'preparing');
 
     r = await w.store.postAndFollow('/documents/1/advance', { expected_status: 'preparing', checker_name_new: 'خالد' }, '/documents/1');
@@ -616,8 +615,6 @@ test('المخرج والسواق: كل اسم بنوعه، وما ينستخد�
     assert.equal(w.site.db.prepare('SELECT kind FROM couriers WHERE name = ?').get('بندر').kind, 'driver');
     for (const d of [1, 2, 3]) await w.prepare(d);
     const page = await w.store.html('/documents/1');
-    assert.match(page, /data-kind="outgoing">\s*<input type="radio" name="courier_id" value="\d+">\s*<span class="choice-body"><span class="choice-title">ناصر/);
-    assert.match(page, /data-kind="driver">\s*<input type="radio" name="courier_id" value="\d+">\s*<span class="choice-body"><span class="choice-title">بندر/);
     // سواق من القائمة كمخرج: مرفوض
     let r = await w.store.postAndFollow('/handover', { doc_ids: 1, courier_id: id('بندر'), delivery_type: 'outgoing' }, '/documents/1');
     assert.match(r.html, /بندر(&#34;|") مسجّل سواق، مو مخرج/);

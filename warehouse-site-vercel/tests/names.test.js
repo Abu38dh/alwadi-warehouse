@@ -29,13 +29,13 @@ test('بدء التجهيز يطلب اسم الموظف: أول مرة يُكت
   try {
     let page = await w.store.html('/documents/1');
     assert.match(page, /مين يجهّز هذا الفسح؟/);
-    assert.match(page, />اسم الموظف:</, 'ما فيه أسماء بعد => خانة كتابة فقط');
+    assert.match(page, />اسم اللي يجهّز الطلب:</, 'خانة كتابة بس (بدون قائمة أسماء)');
     assert.doesNotMatch(page, /name="worker_name" value=/);
 
     // بدون اسم: ما يبدأ
     let r = await w.start(1, {});
-    assert.match(r.html, /data-field="worker_name_new"><svg[^]*?اختر اسم الموظف اللي يجهّز الفسح أو اكتبه/, 'الخطأ مربوط بخانة الاسم (يطلع تحتها)');
-    assert.match(r.html, /id="worker_name_new"[^>]*data-need="اختر اسم الموظف/, 'والصفحة تمنع الإرسال بدون اسم قبل ما يوصل للسيرفر');
+    assert.match(r.html, /data-field="worker_name_new"><svg[^]*?اكتب اسم اللي يجهّز الطلب/, 'الخطأ مربوط بخانة الاسم (يطلع تحتها)');
+    assert.match(r.html, /id="worker_name_new"[^>]*data-need="اكتب اسم اللي يجهّز الطلب/, 'والصفحة تمنع الإرسال بدون اسم قبل ما يوصل للسيرفر');
     assert.equal(w.doc(1).status, 'received');
     assert.equal(w.count('workers'), 0);
 
@@ -45,11 +45,10 @@ test('بدء التجهيز يطلب اسم الموظف: أول مرة يُكت
     assert.equal(w.doc(1).worker, 'محمد');
     assert.match(r.html, /يجهّزه: محمد/);
 
-    // المستند الثاني: الاسم صار في القائمة (واحد بس => محدد تلقائياً)
+    // المستند الثاني: ما فيه قائمة أسماء (يكتب الاسم)، ونفس الاسم بتشكيل أو كتابة ثانية ما يتكرر
     page = await w.store.html('/documents/2');
-    assert.match(page, /name="worker_name" value="محمد" checked/);
-    assert.match(page, /أو اكتب اسم موظف جديد/);
-    await w.start(2, { worker_name: 'محمد' });
+    assert.doesNotMatch(page, /name="worker_name" value=/);
+    await w.start(2, { worker_name_new: 'مُحمّد' });
     assert.equal(w.doc(2).worker, 'محمد');
     assert.equal(w.count('workers'), 1, 'ما تكرر الاسم');
 
@@ -78,11 +77,12 @@ test('التسليم: يُكتب اسم الموصل مباشرة بدون أي 
     assert.match(page, /تسليم الطلب/);
     assert.match(page, /name="delivery_type" value="outgoing"/);
     assert.match(page, /name="delivery_type" value="driver"/);
-    assert.match(page, />الاسم:</);
+    assert.match(page, />اسم المخرج أو السواق:</);
+    assert.doesNotMatch(page, /name="courier_id"/, 'ما فيه قائمة أسماء: يكتب الاسم');
     assert.doesNotMatch(page, /href="\/handover"/, 'ما فيه صفحة تسليم منفصلة في القائمة');
 
     let r = await w.store.postAndFollow('/handover', { doc_ids: [1] }, '/documents');
-    assert.match(r.html, /اختر اسم المخرج أو اكتبه/);
+    assert.match(r.html, /اكتب اسم المخرج/);
     assert.equal(w.doc(1).status, 'prepared');
 
     r = await w.store.postAndFollow('/handover', { courier_name: 'سالم', doc_ids: [1, 2] }, '/documents');
@@ -92,11 +92,10 @@ test('التسليم: يُكتب اسم الموصل مباشرة بدون أي 
     assert.equal(w.count('couriers'), 1);
 
     page = await w.store.html('/documents/3');
-    assert.match(page, /name="courier_id" value="\d+"[\s\S]*سالم/, 'الاسم صار في القائمة');
-    assert.match(page, /أو اكتب اسم جديد/);
+    assert.doesNotMatch(page, /name="courier_id"/, 'ما فيه قائمة: يكتب الاسم');
 
     // نفس الاسم مكتوب مرة ثانية: ما يتكرر
-    await w.store.post('/handover', { courier_name: 'سالم ', doc_ids: [3] }, '/documents');
+    await w.store.post('/handover', { courier_name: ' سالِم ', doc_ids: [3] }, '/documents');
     assert.equal(w.doc(3).courier, 'سالم');
     assert.equal(w.count('couriers'), 1);
     assert.match(await w.admin.html('/documents/3'), /المخرج: سالم/);
@@ -118,8 +117,7 @@ test('الإدارة: صفحة الموظفين والموصلين — أسما�
     const khaled = w.site.db.prepare("SELECT id FROM workers WHERE name = 'خالد'").get().id;
     await w.admin.post(`/admin/workers/${khaled}`, { name: 'خالد' }, '/admin/couriers'); // بدون active = إيقاف
     page = await w.store.html('/documents/1');
-    assert.doesNotMatch(page, /value="خالد"/, 'الموقوف ما يظهر');
-    assert.match(page, /value="سعد"/);
+    assert.doesNotMatch(page, /value="خالد"/, 'ما فيه قائمة أسماء في صفحة الفسح');
 
     // لو أحد كتب اسم موقوف، يرجع فعّال (ما يتكرر)
     await w.start(1, { worker_name_new: 'خالد' });

@@ -168,14 +168,31 @@ async function updateWorker(db, { id, name, active, branch }) {
  * الاسم الموقوف يرجع فعّال لأن أحد استخدمه من جديد.
  * @returns {{id: number, name: string} | null} null إذا الاسم فاضي
  */
+/**
+ * مفتاح مقارنة الأسماء المكتوبة باليد: "أحمد" و"احمد" و"أحمـد" نفس الشخص، و"فاطمة"/"فاطمه"، و"عيسى"/"عيسي".
+ * عشان الأسماء ما تتكرر في القوائم والتقارير لما كل واحد يكتبها بطريقته.
+ */
+function nameKey(s) {
+  return String(s || '').normalize('NFKC').toLowerCase()
+    .replace(/[ً-ٰٟـ]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/[ىی]/g, 'ي')
+    .replace(/[\s ]+/g, ' ')
+    .trim();
+}
+
+/** الاسم الموجود (بنفس الفرع أولاً، ثم الأسماء العامة) اللي يطابق المكتوب */
+async function findSameName(db, table, cols, clean, branch) {
+  const rows = await db.prepare(`SELECT ${cols} FROM ${table} WHERE IFNULL(branch, '') = IFNULL(?, '') OR branch IS NULL ORDER BY branch IS NULL ASC, active DESC, id ASC`).all(branch || null);
+  const key = nameKey(clean);
+  return rows.find(r => nameKey(r.name) === key) || null;
+}
+
 async function findOrCreateByName(db, table, name, max, branch = null) {
   const clean = cleanName(name, max);
   if (!clean) return null;
-  const existing = await db.prepare(`
-    SELECT id, name, active, branch FROM ${table}
-    WHERE name = ? COLLATE NOCASE AND (IFNULL(branch, '') = IFNULL(?, '') OR branch IS NULL)
-    ORDER BY branch IS NULL ASC LIMIT 1
-  `).get(clean, branch || null);
+  const existing = await findSameName(db, table, 'id, name, active, branch', clean, branch);
   if (existing) {
     if (!existing.active) await db.prepare(`UPDATE ${table} SET active = 1 WHERE id = ?`).run(existing.id);
     return { id: existing.id, name: existing.name, branch: existing.branch };
@@ -193,11 +210,7 @@ async function findOrCreateCourier(db, name, branch, kind) {
   const k = cleanKind(kind);
   const clean = cleanName(name, 80);
   if (!clean) return null;
-  const existing = await db.prepare(`
-    SELECT id, name, active, branch, kind FROM couriers
-    WHERE name = ? COLLATE NOCASE AND (IFNULL(branch, '') = IFNULL(?, '') OR branch IS NULL)
-    ORDER BY branch IS NULL ASC LIMIT 1
-  `).get(clean, branch || null);
+  const existing = await findSameName(db, 'couriers', 'id, name, active, branch, kind', clean, branch);
   if (existing) {
     if (k && existing.kind && existing.kind !== k) {
       throw new PeopleError(`"${existing.name}" مسجّل ${COURIER_KINDS[existing.kind]}، مو ${COURIER_KINDS[k]}. اختر "${COURIER_KINDS[existing.kind]}" أو اكتب اسم ثاني.`);
@@ -213,6 +226,7 @@ module.exports = {
   ROLES,
   PeopleError,
   cleanName,
+  nameKey,
   listUsers,
   activeAdminCount,
   createUser,

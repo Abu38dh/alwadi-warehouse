@@ -458,7 +458,7 @@
     input.disabled = driver;
     if (driver) { input.removeAttribute('required'); clearFieldError(input); } else input.setAttribute('required', '');
     var label = form.querySelector('[data-delivery-name]');
-    if (label) label.textContent = checked ? (driver ? 'مين السواق؟' : 'مين المخرج؟') : 'مين استلم الطلب؟';
+    if (label) label.textContent = checked ? (driver ? 'اسم السواق:' : 'اسم المخرج:') : 'اسم المخرج أو السواق:';
     // الأسماء: كل نوع أسماءه بس (قبل ما يختار النوع ما تطلع أسماء)
     var choices = form.querySelectorAll('.choice[data-kind]');
     for (var i = 0; i < choices.length; i++) {

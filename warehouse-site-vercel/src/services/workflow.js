@@ -90,14 +90,14 @@ async function advance(db, { docId, expectedStatus, user, workerName, checkerNam
       if (!docRow) throw new WorkflowError('status_changed', STATUS_CHANGED_MESSAGE);
       // الاسم الجديد ينحفظ لفرع المستند (موظفين الرياض ما يطلعون لمستودع جدة)
       worker = await findOrCreateWorker(tx, workerName, docRow.branch);
-      if (!worker) throw new WorkflowError('worker_required', 'اختر اسم الموظف اللي يجهّز الطلب أو اكتبه.');
+      if (!worker) throw new WorkflowError('worker_required', 'اكتب اسم اللي يجهّز الطلب.');
       info = await tx.prepare("UPDATE documents SET status = 'preparing', prep_started_at = ?, preparer_user_id = ?, preparer_worker_id = ? WHERE id = ? AND status = 'received'")
         .run(at, user.id, worker.id, docId);
     } else {
       const docRow = await tx.prepare("SELECT branch FROM documents WHERE id = ? AND status = 'preparing'").get(docId);
       if (!docRow) throw new WorkflowError('status_changed', STATUS_CHANGED_MESSAGE);
       worker = await findOrCreateWorker(tx, checkerName, docRow.branch);
-      if (!worker) throw new WorkflowError('checker_required', 'اختر اسم المشيك اللي شيّك على الطلب أو اكتبه.');
+      if (!worker) throw new WorkflowError('checker_required', 'اكتب اسم المشيك اللي شيّك على الطلب.');
       if (!parcelsCount) throw new WorkflowError('parcels_required', 'اكتب عدد الطرود (رقم من 1 إلى 999).');
       info = await tx.prepare("UPDATE documents SET status = 'prepared', prepared_at = ?, checker_worker_id = ?, parcels_count = ? WHERE id = ? AND status = 'preparing'")
         .run(at, worker.id, parcelsCount, docId);
@@ -136,7 +136,7 @@ async function handOver(db, { docIds, courierId, courierName, deliveryType, user
       }
     } else {
       courier = await tx.prepare('SELECT id, name, active, branch, kind FROM couriers WHERE id = ?').get(Number(courierId) || 0);
-      if (!courier) throw new WorkflowError('courier_required', `اختر اسم ال${type.label} أو اكتبه.`);
+      if (!courier) throw new WorkflowError('courier_required', `اكتب اسم ال${type.label}.`);
       if (!courier.active) throw new WorkflowError('courier_inactive', `الموصل "${courier.name}" موقوف. اختر موصلاً آخر.`);
       if (courier.kind && courier.kind !== deliveryType) {
         const other = DELIVERY_TYPES[courier.kind] ? DELIVERY_TYPES[courier.kind].label : '';
