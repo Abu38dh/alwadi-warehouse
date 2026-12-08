@@ -63,7 +63,7 @@ const CLEARANCES = [
   { branch: 'الرياض', cust: '7208', name: 'مؤسسة الريان لقطع الغيار', plan: 'ready' },
   { branch: 'الرياض', cust: '3549', name: 'مركز الوفاء للصيانة', plan: 'preparing', note: 'التسليم بعد العصر حسب طلب العميل' },
   { branch: 'الرياض', cust: '5867', name: 'ورشة الإتقان', plan: 'new' },
-  { branch: 'القصيم', cust: '6640', name: 'مؤسسة القمة لقطع الغيار', plan: 'handed', shortage: 'نقص: رديتر ماء — ينتظر وصول الشحنة', closeShortage: 'وصل الرديتر من مستودع جدة واكتمل الطلب' },
+  { branch: 'القصيم', cust: '6640', name: 'مؤسسة القمة لقطع الغيار', plan: 'handed' },
   { branch: 'القصيم', cust: '2913', name: 'ورشة الخليج', plan: 'preparing' },
   { branch: 'القصيم', cust: '8132', name: 'مركز السلام للسيارات', plan: 'new' },
   { branch: 'خميس مشيط', cust: '2158', name: 'مؤسسة الجنوب لقطع الغيار', plan: 'handed' },
@@ -320,7 +320,8 @@ function receiptHtml(c, order, courier) {
     };
     console.log('رقم التجربة مؤقتاً:', (await admin.post('/admin/whatsapp/settings', { ...settingsForm, test_phone: live.phone }, '/admin/whatsapp/settings')).text);
     await waitEngineTestPhone(live.phone);
-    const others = created.filter(x => x.cust !== MESSAGE_CUSTOMER);
+    // كل فسوحات العرض تتحرّك بهدوء (ولا رسالة لقروب العميل). القروب يوصله بس اللي يتحرّك قدام الإدارة وقت العرض.
+    const others = created;
     for (const c of others) await move(c);
     for (const c of others.filter(x => x.plan === 'handed')) console.log(`   سند #${c.id}: ${await waitSent(c.id, /شحن|سُلّم/)}`);
   } finally {
@@ -329,8 +330,6 @@ function receiptHtml(c, order, courier) {
     console.log('رسائل العملاء رجعت لإعداداتها:', r.text);
     restoreMessages = null;
   }
-  // عميل قروب التجربة: الرسائل شغّالة، وكل رسالة تنتظر لين توصل قبل الخطوة الجاية (حتى الاثنتين يوصلون)
-  for (const c of created.filter(x => x.cust === MESSAGE_CUSTOMER)) await move(c, { waitMessages: true });
 
   // صورة سند جاهزة على سطح المكتب لفسح العرض الحي (تنرفع وقت "سُلّم للموصل")
   for (const c of created.filter(x => x.live)) {

@@ -1,9 +1,13 @@
 /* عارض الـ PDF داخل الموقع (pdf.js): يرسم الصفحات كصور بعرض الشاشة مع تكبير وتصغير.
-   يدعم أكثر من ملف في نفس الصفحة (مقارنة نسختين): كل ".viewer-pages[data-src]" ملف، والتكبير لهم كلهم. */
-import * as pdfjsLib from '/static/vendor/pdfjs/legacy/build/pdf.min.mjs';
+   يدعم أكثر من ملف في نفس الصفحة (مقارنة نسختين): كل ".viewer-pages[data-src]" ملف، والتكبير لهم كلهم.
+   ملاحظة: بدون "import" في أول الملف — فيرسيل يحوّل أي ملف .js فيه import/export لصيغة require
+   (ما يفهمها المتصفح، والعارض يعلق على "جاري تحميل الملف"). المكتبة تنحمّل بـ import() وقت الحاجة. */
 
 const VENDOR = '/static/vendor/pdfjs/';
-pdfjsLib.GlobalWorkerOptions.workerSrc = VENDOR + 'legacy/build/pdf.worker.min.mjs';
+const pdfjsReady = import(VENDOR + 'legacy/build/pdf.min.mjs').then((lib) => {
+  lib.GlobalWorkerOptions.workerSrc = VENDOR + 'legacy/build/pdf.worker.min.mjs';
+  return lib;
+});
 
 const containers = Array.from(document.querySelectorAll('.viewer-pages[data-src]'));
 const zoomLabel = document.getElementById('zoom-label');
@@ -52,6 +56,7 @@ async function load(container) {
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const data = await res.json();
 
+  const pdfjsLib = await pdfjsReady;
   const pdf = await pdfjsLib.getDocument({
     data: base64ToBytes(data.base64),
     cMapUrl: VENDOR + 'cmaps/',

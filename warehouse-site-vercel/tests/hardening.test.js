@@ -219,3 +219,13 @@ test('نفس الأمر لبرنامج الواتساب (زر انضغط مرت�
     assert.notEqual(await remote.enqueue(site.db, cmd), id1);
   } finally { await site.close(); }
 });
+
+test('ملفات الواجهة بدون import/export في أول السطر (فيرسيل يحوّلها لـ require والمتصفح ما يشغّلها)', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const dir = path.join(__dirname, '..', 'public', 'js');
+  for (const f of fs.readdirSync(dir).filter(x => x.endsWith('.js'))) {
+    const src = fs.readFileSync(path.join(dir, f), 'utf8');
+    assert.doesNotMatch(src, /^\s*(import\s[^(]|export\s)/m, `${f}: استخدم import() بدل import في أول الملف`);
+  }
+});
