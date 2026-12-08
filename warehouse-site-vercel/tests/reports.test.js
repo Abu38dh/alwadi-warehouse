@@ -128,3 +128,39 @@ test('الموظفين بالأصناف والقطع: مجموع أصناف وك
     assert.match(xml, /القطع/);
   } finally { await w.site.close(); }
 });
+
+test('إنتاجية الموظفين: الحصة، اللي بيده الحين، النواقص على فسوحاته، قائمة فسوحاته، وورقة Excel خاصة', async () => {
+  const w = await world();
+  try {
+    const a = await w.send('p1', { branch: 'جدة', customer_number: '1001', items_count: 6, items_qty: 20 });
+    const b = await w.send('p2', { branch: 'جدة', customer_number: '1002', items_count: 2, items_qty: 5 });
+    const c = await w.send('p3', { branch: 'جدة', customer_number: '1003', items_count: 4, items_qty: 9 });
+    const d = await w.send('p4', { branch: 'جدة', customer_number: '1004', items_count: 3, items_qty: 3 });
+    await w.start(a, 'ماجد'); await w.finish(a);
+    await w.start(b, 'ماجد'); await w.finish(b);
+    await w.start(c, 'هاني');
+    await w.store.post(`/documents/${c}/notes`, { kind: 'shortage', text: 'سير ناقص' }, `/documents/${c}`);
+    await w.finish(c);
+    await w.start(d, 'هاني'); // بيده الحين
+
+    const r = await reports.buildReport(w.site.db, reports.resolvePeriod({}));
+    const by = Object.fromEntries(r.workers.map(x => [x.name, x]));
+    assert.deepEqual([by['ماجد'].count, by['ماجد'].items, by['ماجد'].qty, by['ماجد'].avgItems, by['ماجد'].share, by['ماجد'].inProgress, by['ماجد'].shortages], [2, 8, 25, 4, 67, 0, 0]);
+    assert.deepEqual([by['هاني'].count, by['هاني'].items, by['هاني'].share, by['هاني'].inProgress, by['هاني'].shortages], [1, 4, 33, 1, 1]);
+    assert.deepEqual(by['ماجد'].docs.map(x => x.id).sort(), [a, b].sort());
+
+    const html = await w.admin.html('/admin/reports');
+    assert.match(html, /إنتاجية الموظفين/);
+    assert.match(html, /الأكثر إنتاج<\/span><span class="rep-time-value rep-time-name">ماجد</);
+    assert.match(html, /share-fill sw-13"><\/span><\/span><span class="share-num">67٪/);
+    assert.match(html, /الفسوحات اللي اشتغلها كل موظف/);
+    assert.match(html, new RegExp(`href="/documents/${a}"`));
+
+    const res = await w.admin.get('/admin/reports/export.xlsx');
+    const xml = Buffer.from(await res.arrayBuffer()).toString('utf8');
+    assert.match(xml, /<sheet name="الفسوحات" sheetId="1"/);
+    assert.match(xml, /<sheet name="إنتاجية الموظفين" sheetId="2"/);
+    assert.match(xml, /worksheets\/sheet2\.xml/);
+    assert.match(xml, /ماجد/);
+  } finally { await w.site.close(); }
+});

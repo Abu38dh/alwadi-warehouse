@@ -777,6 +777,16 @@ details + details { margin-top: 2px; }
 .rep-table .num, .branch-table .num { text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rep-cell-sub { display: block; color: var(--muted); font-size: 0.85rem; font-weight: 600; margin-top: 2px; }
 .rep-count { font-weight: 700; color: var(--text); }
+/* إنتاجية الموظفين */
+@media (min-width: 900px) { .rep-times-5 { grid-template-columns: repeat(5, 1fr); } }
+.rep-times-5 { margin-bottom: 14px; }
+.rep-time-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rep-people td { white-space: nowrap; }
+.share { display: inline-flex; align-items: center; gap: 8px; min-width: 130px; }
+.share-bar { flex: 1; height: 8px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; }
+.share-fill { display: block; height: 100%; background: var(--preparing); border-radius: 99px; }
+.share-num { font-weight: 700; font-size: 0.85rem; font-variant-numeric: tabular-nums; min-width: 34px; }
+.sw-0 { width: 0%; } .sw-1 { width: 5%; } .sw-2 { width: 10%; } .sw-3 { width: 15%; } .sw-4 { width: 20%; } .sw-5 { width: 25%; } .sw-6 { width: 30%; } .sw-7 { width: 35%; } .sw-8 { width: 40%; } .sw-9 { width: 45%; } .sw-10 { width: 50%; } .sw-11 { width: 55%; } .sw-12 { width: 60%; } .sw-13 { width: 65%; } .sw-14 { width: 70%; } .sw-15 { width: 75%; } .sw-16 { width: 80%; } .sw-17 { width: 85%; } .sw-18 { width: 90%; } .sw-19 { width: 95%; } .sw-20 { width: 100%; }
 
 /* واتساب والإرسال */
 .seg-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); }

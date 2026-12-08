@@ -3,7 +3,8 @@
  * الحذف ما يلمس إلا اللي عليه علامة العرض:
  *  - الفسوحات اللي اسم ملفها يبدأ بـ "DEMO-" (أو جهازها "DEMO" — العلامة القديمة)، مع ملفاتها وسجلها وسنداتها ورسائلها
  *  - حسابات الدخول اللي اسمها يبدأ بـ "demo."
- *  - أسماء الموظفين والموصلين اللي في القوائم تحت (ولو انستخدم اسم منها في فسح حقيقي، ما ينحذف)
+ *  - الموظفين والموصلين اللي في القوائم تحت، بنفس الفرع (اسم أول بس). ولو انستخدم واحد منهم في فسح حقيقي، ما ينحذف.
+ *    سكربت العرض يرفض يكمل لو الاسم موجود من قبل في نفس الفرع، فاللي في القائمة دايماً من العرض.
  * السكربت اللي يرفع بيانات العرض: deploy/demo-seed.js (يستخدم نفس العلامات).
  */
 const DEMO_DEVICE = 'DEMO';
@@ -11,8 +12,9 @@ const DEMO_FILE_PREFIX = 'DEMO-'; // اسم الملف ما يظهر في الم
 const DEMO_DOC_WHERE = "(source_device = ? OR source_file_name LIKE ?)";
 const demoDocArgs = () => [DEMO_DEVICE, `${DEMO_FILE_PREFIX}%`];
 const DEMO_USER_PREFIX = 'demo.';
-const DEMO_WORKERS = ['أحمد سالم', 'خالد العتيبي', 'فهد الدوسري', 'سعد القحطاني', 'عبدالله الحربي', 'محمد الشهري'];
-const DEMO_COURIERS = ['ناصر الغامدي', 'تركي الزهراني', 'بندر المطيري', 'يوسف العنزي'];
+// [الفرع، الاسم] — الفرع '' = لكل الفروع
+const DEMO_WORKERS = [['جدة', 'أحمد'], ['جدة', 'خالد'], ['الرياض', 'فهد'], ['الرياض', 'سعد'], ['القصيم', 'عبدالله'], ['خميس مشيط', 'محمد']];
+const DEMO_COURIERS = [['جدة', 'ناصر'], ['جدة', 'تركي'], ['الرياض', 'بندر'], ['', 'يوسف']];
 
 const EVENT_TRIGGERS_DROP = 'DROP TRIGGER IF EXISTS document_events_no_update; DROP TRIGGER IF EXISTS document_events_no_delete;';
 const EVENT_TRIGGERS_CREATE = `
@@ -22,14 +24,17 @@ CREATE TRIGGER document_events_no_delete BEFORE DELETE ON document_events
 BEGIN SELECT RAISE(ABORT, 'document_events is append-only'); END;`;
 
 const inList = (arr) => arr.map(() => '?').join(', ');
+/** شرط "الفرع والاسم من قائمة العرض" */
+const pairWhere = (pairs) => `(${pairs.map(() => "(IFNULL(branch, '') = ? AND name = ?)").join(' OR ')})`;
+const pairArgs = (pairs) => pairs.flatMap(([b, n]) => [b, n]);
 
 async function demoCounts(db) {
   const one = async (sql, ...p) => (await db.prepare(sql).get(...p)).n;
   return {
     documents: await one(`SELECT COUNT(*) AS n FROM documents WHERE ${DEMO_DOC_WHERE}`, ...demoDocArgs()),
     users: await one("SELECT COUNT(*) AS n FROM users WHERE username LIKE ?", `${DEMO_USER_PREFIX}%`),
-    workers: await one(`SELECT COUNT(*) AS n FROM workers WHERE name IN (${inList(DEMO_WORKERS)})`, ...DEMO_WORKERS),
-    couriers: await one(`SELECT COUNT(*) AS n FROM couriers WHERE name IN (${inList(DEMO_COURIERS)})`, ...DEMO_COURIERS)
+    workers: await one(`SELECT COUNT(*) AS n FROM workers WHERE ${pairWhere(DEMO_WORKERS)}`, ...pairArgs(DEMO_WORKERS)),
+    couriers: await one(`SELECT COUNT(*) AS n FROM couriers WHERE ${pairWhere(DEMO_COURIERS)}`, ...pairArgs(DEMO_COURIERS))
   };
 }
 
@@ -59,13 +64,13 @@ async function removeDemo(db) {
       await tx.prepare(`DELETE FROM sessions WHERE json_extract(data, '$.userId') IN (${uids})`).run(...userIds);
       await tx.prepare(`DELETE FROM users WHERE id IN (${uids})`).run(...userIds);
     }
-    // أسماء العرض: بس اللي ما انستخدمت في أي فسح باقي
-    await tx.prepare(`DELETE FROM workers WHERE name IN (${inList(DEMO_WORKERS)})
+    // أسماء العرض (بفرعها): بس اللي ما انستخدمت في أي فسح باقي
+    await tx.prepare(`DELETE FROM workers WHERE ${pairWhere(DEMO_WORKERS)}
       AND id NOT IN (SELECT preparer_worker_id FROM documents WHERE preparer_worker_id IS NOT NULL)
-      AND id NOT IN (SELECT worker_id FROM document_events WHERE worker_id IS NOT NULL)`).run(...DEMO_WORKERS);
-    await tx.prepare(`DELETE FROM couriers WHERE name IN (${inList(DEMO_COURIERS)})
+      AND id NOT IN (SELECT worker_id FROM document_events WHERE worker_id IS NOT NULL)`).run(...pairArgs(DEMO_WORKERS));
+    await tx.prepare(`DELETE FROM couriers WHERE ${pairWhere(DEMO_COURIERS)}
       AND id NOT IN (SELECT courier_id FROM documents WHERE courier_id IS NOT NULL)
-      AND id NOT IN (SELECT courier_id FROM document_events WHERE courier_id IS NOT NULL)`).run(...DEMO_COURIERS);
+      AND id NOT IN (SELECT courier_id FROM document_events WHERE courier_id IS NOT NULL)`).run(...pairArgs(DEMO_COURIERS));
   });
   return before;
 }

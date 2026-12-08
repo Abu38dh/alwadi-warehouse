@@ -225,14 +225,40 @@ async function buildReport(db, p, branch = null) {
     }).filter(b => b.received || b.prepared || b.handed || b.shortages);
   }
 
-  // الموظفون: كم فسح، وكم صنف وكم قطعة جهّزوا (من جدول الأصناف في الفسح)، ومتوسط وقتهم
-  const wk = groupBy(prepared, d => (d.worker_name ? `${d.worker_name}\u0000${d.branch || ''}` : null), d => d);
+  // إنتاجية الموظفين: كل فسح خلّصه الموظف في الفترة (كم فسح، كم صنف وكم قطعة، ومتوسط وقته)،
+  // واللي بيده الحين، والنواقص اللي انسجلت على فسوحاته، وحصته من شغل الفترة. ومعه قائمة فسوحاته.
+  const keyOf = (d) => (d.worker_name ? `${d.worker_name}\u0000${d.branch || ''}` : null);
+  const shortageDocs = new Map();
+  for (const sh of shortages) shortageDocs.set(sh.doc_id, (shortageDocs.get(sh.doc_id) || 0) + 1);
+  const totalItems = prepared.reduce((s, d) => s + (Number(d.items_count) || 0), 0);
+  const wk = groupBy(prepared, keyOf, d => d);
+  // اللي بيده الحين: كل فسح حالته "قيد التجهيز" الحين (حتى لو بدأه قبل الفترة)
+  const bw = docs.branchWhere(branch);
+  const nowPreparing = groupBy(await db.prepare(`
+    SELECT d.id, d.branch, w.name AS worker_name FROM documents d JOIN workers w ON w.id = d.preparer_worker_id
+    WHERE d.status = 'preparing'${bw.sql}
+  `).all(...bw.params), keyOf, d => d);
+  for (const k of nowPreparing.keys()) if (!wk.has(k)) wk.set(k, []);
   const workers = [...wk.entries()].map(([k, list]) => {
     const [name, br] = k.split('\u0000');
     const items = list.reduce((s, d) => s + (Number(d.items_count) || 0), 0);
     const qty = list.reduce((s, d) => s + (Number(d.items_qty) || 0), 0);
-    return { name, branch: br || null, count: list.length, items, qty: Math.round(qty * 100) / 100, avgPrep: avg(list.map(d => d.prepMinutes)) };
-  }).sort((a, b) => b.items - a.items || b.count - a.count || a.name.localeCompare(b.name, 'ar'));
+    const withItems = list.filter(d => Number(d.items_count) > 0);
+    const mine = all.filter(d => keyOf(d) === k);
+    return {
+      name,
+      branch: br || null,
+      count: list.length,
+      items,
+      qty: Math.round(qty * 100) / 100,
+      avgPrep: avg(list.map(d => d.prepMinutes)),
+      avgItems: withItems.length ? Math.round(items / withItems.length * 10) / 10 : null,
+      share: totalItems ? Math.round(items / totalItems * 100) : (prepared.length ? Math.round(list.length / prepared.length * 100) : 0),
+      inProgress: (nowPreparing.get(k) || []).length,
+      shortages: mine.reduce((s, d) => s + (shortageDocs.get(d.id) || 0), 0),
+      docs: [...list].sort((a, b) => String(b.prepared_at).localeCompare(String(a.prepared_at)))
+    };
+  }).sort((a, b) => b.items - a.items || b.count - a.count || b.inProgress - a.inProgress || a.name.localeCompare(b.name, 'ar'));
 
   // الموصلون: كم استلموا
   const ck = groupBy(handed, d => (d.courier_name ? `${d.courier_name}\u0000${d.branch || ''}` : null));
@@ -264,4 +290,14 @@ function excelRows(report, statusLabels, formatRiyadh) {
   return { headers, rows, widths: [14, 10, 12, 26, 14, 17, 17, 17, 17, 14, 14, 9, 9, 14, 14, 16, 10] };
 }
 
-module.exports = { PERIODS, ReportError, resolvePeriod, buildReport, excelRows, riyadhDayOf };
+/** ورقة Excel الثانية: إنتاجية كل موظف في الفترة */
+function workerRows(report) {
+  const headers = ['الموظف', 'الفرع', 'فسوحات جهّزها', 'الأصناف', 'القطع', 'متوسط الأصناف للفسح', 'متوسط مدة التجهيز (دقيقة)', 'يجهّز الحين', 'نواقص على فسوحاته', 'حصته من الأصناف %', 'الفسوحات'];
+  const rows = report.workers.map(w => [
+    w.name, w.branch || '', w.count, w.items, w.qty, w.avgItems == null ? '' : w.avgItems, fmtMin(w.avgPrep), w.inProgress, w.shortages, w.share,
+    w.docs.map(d => d.title).join('، ')
+  ]);
+  return { headers, rows, widths: [16, 12, 13, 10, 10, 16, 18, 11, 16, 16, 60] };
+}
+
+module.exports = { PERIODS, ReportError, resolvePeriod, buildReport, excelRows, workerRows, riyadhDayOf };

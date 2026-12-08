@@ -295,20 +295,33 @@ function adminRouter({ config, db, engine = null }) {
     });
   });
 
-  // ملف Excel: كل فسح وصل في الفترة بصف واحد
+  // ملف Excel: كل فسح وصل في الفترة بصف واحد، وورقة ثانية لإنتاجية الموظفين
   router.get('/reports/export.xlsx', async (req, res) => {
     const { branch, period, error } = await reportInput(req);
     if (error) { auth.flash(req, 'danger', error); return res.redirect('/admin/reports'); }
     const report = await reports.buildReport(db, period, branch);
     const sheet = reports.excelRows(report, docs.STATUS_LABELS, formatRiyadh);
     const range = period.fromDay === period.toDay ? period.fromDay : `${period.fromDay} - ${period.toDay}`;
+    const people = reports.workerRows(report);
     const buf = buildXlsx({
-      sheetName: 'الفسوحات',
-      title: `تقرير المستودع — ${range}${branch ? ` — فرع ${branch}` : ''}`,
-      headers: sheet.headers,
-      rows: sheet.rows,
-      widths: sheet.widths,
-      textColumns: [0, 2]
+      sheets: [
+        {
+          sheetName: 'الفسوحات',
+          title: `تقرير المستودع — ${range}${branch ? ` — فرع ${branch}` : ''}`,
+          headers: sheet.headers,
+          rows: sheet.rows,
+          widths: sheet.widths,
+          textColumns: [0, 2]
+        },
+        {
+          sheetName: 'إنتاجية الموظفين',
+          title: `إنتاجية الموظفين — ${range}${branch ? ` — فرع ${branch}` : ''}`,
+          headers: people.headers,
+          rows: people.rows,
+          widths: people.widths,
+          textColumns: [0, 1, 10]
+        }
+      ]
     });
     const name = `تقرير-المستودع-${period.fromDay}${period.toDay !== period.fromDay ? `_${period.toDay}` : ''}${branch ? `-${branch}` : ''}.xlsx`;
     await audit(db, { userId: req.user.id, action: 'report_exported', details: `${range}${branch ? ` ${branch}` : ''} (${sheet.rows.length})`, ip: req.ip });

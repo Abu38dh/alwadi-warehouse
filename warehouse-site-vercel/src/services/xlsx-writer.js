@@ -4,6 +4,7 @@
  * (ملفات CSV تفتح في Excel بعمود واحد إذا كان فاصل القوائم في ويندوز ";" كما في الإعدادات العربية)
  *
  * buildXlsx({ sheetName, title, headers, rows, rtl, widths }) => Buffer
+ * buildXlsx({ sheets: [{ sheetName, title, headers, rows, widths, textColumns }, ...], rtl }) => Buffer (أكثر من ورقة)
  *  - الأعمدة النصية (مثل رقم العميل 0004) تبقى نصاً حتى لا تضيع الأصفار.
  *  - الأرقام تُكتب أرقاماً (يمكن جمعها في Excel).
  */
@@ -88,10 +89,23 @@ function colName(i) {
   return s;
 }
 
-/**
- * @param {{sheetName?: string, title?: string, headers: string[], rows: any[][], rtl?: boolean, widths?: number[], textColumns?: number[]}} o
- */
-function buildXlsx({ sheetName = 'تقرير', title = '', headers, rows, rtl = true, widths = [], textColumns = [0] }) {
+const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<fonts count="3"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font><font><b/><sz val="13"/><name val="Arial"/></font></fonts>
+<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/><bgColor indexed="64"/></patternFill></fill></fills>
+<borders count="2"><border/><border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="4">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
+<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+</cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+
+/** ورقة وحدة: XML الورقة + معلومات الفلتر */
+function sheetXml({ sheetName = 'تقرير', title = '', headers, rows, widths = [], textColumns = [0] }, rtl) {
   if (!Array.isArray(headers) || headers.length === 0) throw new Error('لا توجد أعمدة');
   if (!Array.isArray(rows)) throw new Error('لا توجد صفوف');
   // اسم الورقة حسب قواعد Excel: بدون [ ] : * ? / \ ، وبدون ' في البداية أو النهاية، و31 حرف بالكثير
@@ -118,7 +132,7 @@ function buildXlsx({ sheetName = 'تقرير', title = '', headers, rows, rtl = 
   }
   const cols = headers.map((h, c) => `<col min="${c + 1}" max="${c + 1}" width="${widths[c] || Math.max(12, String(h).length + 4)}" customWidth="1"/>`).join('');
   const lastCol = colName(headers.length - 1);
-  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
 <sheetViews><sheetView workbookViewId="0"${rtl ? ' rightToLeft="1"' : ''}><pane ySplit="${headerRow}" topLeftCell="A${headerRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
 <sheetFormatPr defaultRowHeight="18"/>
@@ -126,29 +140,28 @@ function buildXlsx({ sheetName = 'تقرير', title = '', headers, rows, rtl = 
 <sheetData>${lines.join('')}</sheetData>
 ${rows.length ? `<autoFilter ref="A${headerRow}:${lastCol}${headerRow + rows.length}"/>` : ''}
 </worksheet>`;
+  const filter = rows.length ? `'${xmlEsc(safeSheet).replace(/'/g, "''")}'!$A$${headerRow}:$${lastCol}$${headerRow + rows.length}` : null;
+  return { name: safeSheet, xml, filter };
+}
 
-  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<fonts count="3"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font><font><b/><sz val="13"/><name val="Arial"/></font></fonts>
-<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/><bgColor indexed="64"/></patternFill></fill></fills>
-<borders count="2"><border/><border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom></border></borders>
-<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="4">
-<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
-<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
-<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>
-</cellXfs>
-<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
-</styleSheet>`;
+/**
+ * @param {{sheetName?: string, title?: string, headers?: string[], rows?: any[][], rtl?: boolean, widths?: number[], textColumns?: number[], sheets?: object[]}} o
+ */
+function buildXlsx(o) {
+  const rtl = o.rtl !== false;
+  const sheets = (Array.isArray(o.sheets) && o.sheets.length ? o.sheets : [o]).map(x => sheetXml(x, rtl));
+  // أسماء الأوراق لازم ما تتكرر
+  const seen = new Set();
+  for (const sh of sheets) { let n = sh.name; let i = 2; while (seen.has(n)) n = `${sh.name.slice(0, 28)} ${i++}`; sh.name = n; seen.add(n); }
 
+  const styles = STYLES;
   const files = [
     { name: '[Content_Types].xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
 <Default Extension="xml" ContentType="application/xml"/>
 <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('\n')}
 <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
 </Types>` },
     { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -157,15 +170,15 @@ ${rows.length ? `<autoFilter ref="A${headerRow}:${lastCol}${headerRow + rows.len
 </Relationships>` },
     { name: 'xl/workbook.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-<sheets><sheet name="${xmlEsc(safeSheet)}" sheetId="1" r:id="rId1"/></sheets>
-${rows.length ? `<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${xmlEsc(safeSheet).replace(/'/g, "''")}'!$A$${headerRow}:$${lastCol}$${headerRow + rows.length}</definedName></definedNames>` : ''}
+<sheets>${sheets.map((sh, i) => `<sheet name="${xmlEsc(sh.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>
+${sheets.some(sh => sh.filter) ? `<definedNames>${sheets.map((sh, i) => (sh.filter ? `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">${sh.filter.replace(/^'[^']*(?:''[^']*)*'/, `'${xmlEsc(sh.name).replace(/'/g, "''")}'`)}</definedName>` : '')).join('')}</definedNames>` : ''}
 </workbook>` },
     { name: 'xl/_rels/workbook.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
-<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('\n')}
+<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>` },
-    { name: 'xl/worksheets/sheet1.xml', data: sheet },
+    ...sheets.map((sh, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: sh.xml })),
     { name: 'xl/styles.xml', data: styles }
   ];
   return zip(files);

@@ -31,13 +31,14 @@ if (!ADMIN_USER || !ADMIN_PASS || !DEMO_PASS) { console.error('E2E_ADMIN_USER / 
 
 // ---------------------------------------------------------------- البيانات
 const BRANCHES = {
-  'جدة': { line: 'جده - كيلو 2', account: 'demo.jeddah', label: 'مستودع جدة', workers: ['أحمد سالم', 'خالد العتيبي'], couriers: ['ناصر الغامدي', 'تركي الزهراني'] },
-  'الرياض': { line: 'الرياض - السلي', account: 'demo.riyadh', label: 'مستودع الرياض', workers: ['فهد الدوسري', 'سعد القحطاني'], couriers: ['بندر المطيري'] },
-  'القصيم': { line: 'بريدة - الصناعية', account: 'demo.qassim', label: 'مستودع القصيم', workers: ['عبدالله الحربي'], couriers: [] },
-  'خميس مشيط': { line: 'خميس مشيط - الصناعية', account: 'demo.khamis', label: 'مستودع خميس مشيط', workers: ['محمد الشهري'], couriers: [] }
+  'جدة': { line: 'جده - كيلو 2', account: 'demo.jeddah', label: 'مستودع جدة', workers: ['أحمد', 'خالد'], couriers: ['ناصر', 'تركي'] },
+  'الرياض': { line: 'الرياض - السلي', account: 'demo.riyadh', label: 'مستودع الرياض', workers: ['فهد', 'سعد'], couriers: ['بندر'] },
+  'القصيم': { line: 'بريدة - الصناعية', account: 'demo.qassim', label: 'مستودع القصيم', workers: ['عبدالله'], couriers: [] },
+  'خميس مشيط': { line: 'خميس مشيط - الصناعية', account: 'demo.khamis', label: 'مستودع خميس مشيط', workers: ['محمد'], couriers: [] }
 };
-const SHARED_COURIER = 'يوسف العنزي'; // لكل الفروع
-const SELLERS = ['12 ماجد الحربي', '33 سامي العمري', '41 حسن الشمراني', '27 وليد الجهني'];
+const SHARED_COURIER = 'يوسف'; // لكل الفروع
+// أسماء الأشخاص في العرض: الاسم الأول بس (بدون أسماء عوائل)
+const SELLERS = ['12 ماجد', '33 سامي', '41 حسن', '27 وليد'];
 
 const PARTS = [
   ['90915-YZZD4', 'TY-OF-114', 'فلتر زيت تويوتا كامري 2018'], ['04465-33450', 'TY-BP-220', 'فحمات فرامل أمامية تويوتا كامري'],
@@ -67,7 +68,9 @@ const CLEARANCES = [
   { branch: 'القصيم', cust: '8132', name: 'مركز السلام للسيارات', plan: 'new' },
   { branch: 'خميس مشيط', cust: '2158', name: 'مؤسسة الجنوب لقطع الغيار', plan: 'handed' },
   { branch: 'خميس مشيط', cust: '3664', name: 'ورشة السراة', plan: 'ready' },
-  { branch: 'خميس مشيط', cust: '7425', name: 'مركز عسير للصيانة', plan: 'new' }
+  { branch: 'خميس مشيط', cust: '7425', name: 'مركز عسير للصيانة', plan: 'new' },
+  // فسح لقروب التجربة يبقى "وصل للمستودع": يتحرّك قدام الإدارة وقت العرض والرسائل توصل القروب لحظتها
+  { branch: 'جدة', cust: '1001', name: 'مؤسسة النخبة لقطع الغيار', plan: 'new', live: true }
 ];
 
 // ---------------------------------------------------------------- أدوات
@@ -135,6 +138,11 @@ async function waitEngineTestPhone(expected) {
   }
   throw new Error(`البرنامج ما طبّق رقم التجربة (${expected || 'فاضي'}) خلال 90 ثانية`);
 }
+/** الإضافة لازم تكون جديدة: لو الاسم موجود من قبل بنفس الفرع (موظف حقيقي) نوقف، عشان الحذف بعدين ما يلمسه */
+function mustAdd(label, r, ok) {
+  if (r.text !== ok) throw new Error(`${label}: ${r.text || r.status} — يمكن الاسم موجود من قبل في نفس الفرع؛ ما كمّلت`);
+  console.log(`  ${label}: ${r.text}`);
+}
 function writeMsgConfig(admin, cfg, allOff = false) {
   const f = { max_age_minutes: cfg.max_age_minutes };
   for (const ev of EVENTS) { if (!allOff && cfg[ev].enabled) f[`enabled_${ev}`] = '1'; f[`text_${ev}`] = cfg[ev].text; }
@@ -179,6 +187,14 @@ function receiptHtml(c, order, courier) {
   const real = CLEARANCES.filter(c => c.cust && c.cust !== '1001' && list.has(c.cust));
   if (real.length) throw new Error('أرقام عملاء حقيقيين في بيانات العرض: ' + real.map(c => c.cust).join(', '));
 
+  // كل موظف/موصل في العرض لازم يكون في قائمة الحذف (بنفس الفرع)
+  const has = (list, b, n) => list.some(([lb, ln]) => lb === b && ln === n);
+  for (const [branch, b] of Object.entries(BRANCHES)) {
+    for (const w of b.workers) if (!has(DEMO_WORKERS, branch, w)) throw new Error(`موظف مو في قائمة الحذف: ${w} (${branch})`);
+    for (const c of b.couriers) if (!has(DEMO_COURIERS, branch, c)) throw new Error(`موصل مو في قائمة الحذف: ${c} (${branch})`);
+  }
+  if (!has(DEMO_COURIERS, '', SHARED_COURIER)) throw new Error('الموصل المشترك مو في قائمة الحذف');
+
   const admin = browser(SITE);
   const login = await admin.login(ADMIN_USER, ADMIN_PASS);
   if (login.status !== 302) throw new Error('دخول الإدارة فشل');
@@ -190,12 +206,10 @@ function receiptHtml(c, order, courier) {
   for (const [branch, b] of Object.entries(BRANCHES)) {
     const r = await admin.post('/admin/users', { full_name: b.label, username: b.account, role: 'warehouse', branch, password: DEMO_PASS, password2: DEMO_PASS }, '/admin/users');
     console.log(`حساب ${b.account}:`, r.text);
-    for (const w of b.workers) console.log(`  موظف ${w}:`, (await admin.post('/admin/workers', { name: w, branch }, '/admin/couriers')).text);
-    for (const c of b.couriers) console.log(`  موصل ${c}:`, (await admin.post('/admin/couriers', { name: c, phone: '05' + String(50000000 + Math.floor(Math.random() * 9999999)).slice(0, 8), branch }, '/admin/couriers')).text);
+    for (const w of b.workers) mustAdd(`موظف ${w}`, await admin.post('/admin/workers', { name: w, branch }, '/admin/couriers'), 'تمت إضافة الموظف.');
+    for (const c of b.couriers) mustAdd(`موصل ${c}`, await admin.post('/admin/couriers', { name: c, phone: '05' + String(50000000 + Math.floor(Math.random() * 9999999)).slice(0, 8), branch }, '/admin/couriers'), 'تمت إضافة الموصل.');
   }
-  console.log(`موصل ${SHARED_COURIER}:`, (await admin.post('/admin/couriers', { name: SHARED_COURIER, phone: '0551234870', branch: '' }, '/admin/couriers')).text);
-  const allNames = new Set([...Object.values(BRANCHES).flatMap(b => [...b.workers, ...b.couriers]), SHARED_COURIER]);
-  for (const n of allNames) if (!DEMO_WORKERS.includes(n) && !DEMO_COURIERS.includes(n)) throw new Error('اسم مو في قائمة الحذف: ' + n);
+  mustAdd(`موصل ${SHARED_COURIER}`, await admin.post('/admin/couriers', { name: SHARED_COURIER, phone: '0551234870', branch: '' }, '/admin/couriers'), 'تمت إضافة الموصل.');
 
   // ---- رسائل العملاء: نحفظ الإعدادات ونوقفها وقت رفع وتحريك فسوحات العرض (ترجع بعدها)
   const msgConfig = await readMsgConfig(admin);
@@ -318,6 +332,14 @@ function receiptHtml(c, order, courier) {
   // عميل قروب التجربة: الرسائل شغّالة، وكل رسالة تنتظر لين توصل قبل الخطوة الجاية (حتى الاثنتين يوصلون)
   for (const c of created.filter(x => x.cust === MESSAGE_CUSTOMER)) await move(c, { waitMessages: true });
 
+  // صورة سند جاهزة على سطح المكتب لفسح العرض الحي (تنرفع وقت "سُلّم للموصل")
+  for (const c of created.filter(x => x.live)) {
+    await page.setViewport({ width: 640, height: 420 });
+    await page.setContent(receiptHtml(c, c.order, BRANCHES[c.branch].couriers[1] || SHARED_COURIER), { waitUntil: 'load' });
+    const file = path.join(os.homedir(), 'Desktop', `سند عرض ${c.order}.jpg`);
+    fs.writeFileSync(file, Buffer.from(await page.screenshot({ type: 'jpeg', quality: 85, fullPage: true })));
+    console.log(`فسح العرض الحي: ${c.order} (#${c.id}) — السند: ${file}`);
+  }
   await chrome.close();
   fs.rmSync(out, { recursive: true, force: true });
   console.log(`\nتم: ${created.length} فسح عرض. كلمة مرور حسابات العرض: ${DEMO_PASS}`);

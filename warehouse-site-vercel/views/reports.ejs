@@ -126,25 +126,70 @@
 </section>
 <% } %>
 
-<div class="rep-grid">
-  <section class="card">
-    <div class="card-title"><span class="card-icon tone-preparing"><%- icon('package') %></span><h2>الموظفون (مين جهّز)</h2></div>
-    <% if (!r.workers.length) { %><p class="card-sub card-sub-end">ما فيه فسوحات تم تجهيزها في هذي الفترة.</p><% } else { %>
-      <table class="rep-table">
-        <thead><tr><th>الموظف</th><th class="num">فسوحات</th><th class="num">أصناف</th><th class="num">قطع</th><th class="num">متوسط وقته</th></tr></thead>
+<%# ---------- إنتاجية الموظفين ---------- %>
+<%
+  var wTotal = r.workers.reduce(function (t, w) { return { count: t.count + w.count, items: t.items + w.items, qty: t.qty + w.qty }; }, { count: 0, items: 0, qty: 0 });
+  var top = r.workers.filter(function (w) { return w.count; })[0];
+%>
+<section class="card">
+  <div class="card-title"><span class="card-icon tone-preparing"><%- icon('package') %></span><h2>إنتاجية الموظفين</h2></div>
+  <% if (!r.workers.length) { %><p class="card-sub card-sub-end">ما فيه فسوحات تم تجهيزها في هذي الفترة.</p><% } else { %>
+    <div class="rep-times rep-times-5">
+      <div class="rep-time"><span class="rep-time-label">موظفين اشتغلوا</span><span class="rep-time-value"><%= r.workers.filter(function (w) { return w.count; }).length %></span></div>
+      <div class="rep-time"><span class="rep-time-label">فسوحات جهّزوها</span><span class="rep-time-value"><%= wTotal.count %></span></div>
+      <div class="rep-time"><span class="rep-time-label">أصناف</span><span class="rep-time-value"><%= wTotal.items || '—' %></span></div>
+      <div class="rep-time"><span class="rep-time-label">قطع</span><span class="rep-time-value"><%= Math.round(wTotal.qty * 100) / 100 || '—' %></span></div>
+      <% if (top) { %><div class="rep-time"><span class="rep-time-label">الأكثر إنتاج</span><span class="rep-time-value rep-time-name"><%= top.name %></span></div><% } %>
+    </div>
+    <div class="branch-scroll">
+      <table class="rep-table rep-people">
+        <thead><tr>
+          <th>الموظف</th><th class="num">فسوحات</th><th class="num">أصناف</th><th class="num">قطع</th>
+          <th class="num">أصناف للفسح</th><th class="num">متوسط وقته</th><th class="num">يجهّز الحين</th><th class="num">نواقص</th><th>حصته من الشغل</th>
+        </tr></thead>
         <tbody>
           <% r.workers.forEach(function (w) { %><tr>
             <td><strong><%= w.name %></strong><% if (!r.branch && w.branch) { %><span class="rep-cell-sub">فرع <%= w.branch %></span><% } %></td>
             <td class="num"><%= w.count %></td>
             <td class="num"><span class="rep-count"><%= w.items || '—' %></span></td>
             <td class="num"><%= w.qty || '—' %></td>
+            <td class="num"><%= w.avgItems == null ? '—' : w.avgItems %></td>
             <td class="num"><%= mins(w.avgPrep) %></td>
+            <td class="num"><%= w.inProgress || '—' %></td>
+            <td class="num <%= w.shortages ? 'text-danger' : '' %>"><%= w.shortages || '—' %></td>
+            <td><span class="share"><span class="share-bar"><span class="share-fill sw-<%= Math.max(0, Math.min(20, Math.round(w.share / 5))) %>"></span></span><span class="share-num"><%= w.share %>٪</span></span></td>
           </tr><% }) %>
         </tbody>
       </table>
+    </div>
+    <p class="card-sub">الأصناف والقطع من جدول الأصناف في كل فسح جهّزه الموظف وخلّصه في هذي الفترة. "يجهّز الحين" = الفسوحات اللي بيده الحين.</p>
+    <% if (r.workers.some(function (w) { return w.docs.length; })) { %>
+    <details class="report-table-toggle">
+      <summary class="summary-link"><%- icon('eye') %> الفسوحات اللي اشتغلها كل موظف</summary>
+      <% r.workers.filter(function (w) { return w.docs.length; }).forEach(function (w) { %>
+        <h3 class="rep-sub"><%- icon('package') %> <%= w.name %><% if (!r.branch && w.branch) { %> <span class="muted">· فرع <%= w.branch %></span><% } %> <span class="muted">· <%= w.docs.length %> فسح</span></h3>
+        <div class="branch-scroll">
+          <table class="branch-table">
+            <thead><tr><th>الفسح</th><th>العميل</th><th class="num">أصناف</th><th class="num">قطع</th><th class="num">مدة التجهيز</th><th class="num">خلّصه</th></tr></thead>
+            <tbody>
+              <% w.docs.forEach(function (d) { %><tr>
+                <td class="td-start"><a href="/documents/<%= d.id %>"><%= d.title %></a></td>
+                <td class="td-start"><%= d.customer_name || '' %><% if (d.customer_number) { %> <span class="muted" dir="ltr">(<%= d.customer_number %>)</span><% } %></td>
+                <td class="num"><%= d.items_count || '—' %></td>
+                <td class="num"><%= d.items_qty || '—' %></td>
+                <td class="num"><%= mins(d.prepMinutes) %></td>
+                <td class="num"><%= formatRiyadh(d.prepared_at) %></td>
+              </tr><% }) %>
+            </tbody>
+          </table>
+        </div>
+      <% }) %>
+    </details>
     <% } %>
-  </section>
+  <% } %>
+</section>
 
+<div class="rep-grid">
   <section class="card">
     <div class="card-title"><span class="card-icon tone-handed"><%- icon('truck') %></span><h2>الموصلون (مين استلم)</h2></div>
     <% if (!r.couriers.length) { %><p class="card-sub card-sub-end">ما فيه فسوحات سُلّمت للموصل في هذي الفترة.</p><% } else { %>
