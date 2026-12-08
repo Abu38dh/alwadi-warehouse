@@ -27,7 +27,19 @@ const { DEMO_FILE_PREFIX, DEMO_WORKERS, DEMO_COURIERS } = require(path.join(ROOT
 const MESSAGE_CUSTOMER = '1001';
 let restoreMessages = null;
 let restoreTestPhone = null; // رقم التجربة لازم يرجع مثل ما كان مهما صار (وإلا الفواتير الحقيقية تروح له) // لو صار خطأ وسط الرفع: إعدادات الرسائل ترجع مثل ما كانت
-if (!ADMIN_USER || !ADMIN_PASS || !DEMO_PASS) { console.error('E2E_ADMIN_USER / E2E_ADMIN_PASS / DEMO_PASS مطلوبة'); process.exit(2); }
+if (process.env.DEMO_PREVIEW) {
+  // معاينة ورقة فسح عرض بدون أي رفع: DEMO_PREVIEW=مسار.pdf
+  setImmediate(async () => {
+    const chrome = await puppeteer.launch({ executablePath: CHROME, headless: true });
+    const page = await chrome.newPage();
+    const c = CLEARANCES[0];
+    const items = PARTS.slice(0, 5).map((p, i) => [...p, i + 1]);
+    await page.setContent(clearanceHtml(c, 1912101, '2026/12/08 10:41:07', items, SELLERS[0], '0559298411', { contact: 'سلطان', district: 'حي النزهة', serial: '159852', phone2: '0126594011', note: 'النخبة لقطع الغيار' }), { waitUntil: 'load' });
+    fs.writeFileSync(process.env.DEMO_PREVIEW, Buffer.from(await page.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true })));
+    await chrome.close();
+    console.log('preview:', process.env.DEMO_PREVIEW);
+  });
+} else if (!ADMIN_USER || !ADMIN_PASS || !DEMO_PASS) { console.error('E2E_ADMIN_USER / E2E_ADMIN_PASS / DEMO_PASS مطلوبة'); process.exit(2); }
 
 // ---------------------------------------------------------------- البيانات
 const BRANCHES = {
@@ -38,7 +50,9 @@ const BRANCHES = {
 };
 const SHARED_COURIER = 'يوسف'; // لكل الفروع
 // أسماء الأشخاص في العرض: الاسم الأول بس (بدون أسماء عوائل)
-const SELLERS = ['12 ماجد', '33 سامي', '41 حسن', '27 وليد'];
+const SELLERS = ['117 أحمد', '112 ماجد', '133 سامي', '141 حسن'];
+const CONTACTS = ['سلطان', 'فيصل', 'عادل', 'ماجد', 'حمد', 'راشد']; // اسم المندوب عند العميل (اسم أول بس)
+const DISTRICTS = ['حي النزهة', 'حي الروابي', 'حي الصناعية', 'حي العزيزية', 'حي الفيصلية'];
 
 const PARTS = [
   ['90915-YZZD4', 'TY-OF-114', 'فلتر زيت تويوتا كامري 2018'], ['04465-33450', 'TY-BP-220', 'فحمات فرامل أمامية تويوتا كامري'],
@@ -149,24 +163,59 @@ function writeMsgConfig(admin, cfg, allOff = false) {
   return admin.post('/admin/whatsapp/messages/status', f, '/admin/whatsapp/messages');
 }
 
-function clearanceHtml(c, order, date, items, seller, phone) {
+/**
+ * ورقة "قائمة الفسوحات" بنفس شكل ورقة طابعة المحاسبة الحقيقية (مقاسات inovces/samples/clearance_list_1054.pdf):
+ * الرأس بثلاث أعمدة، الجدول (م. / م.ف / رقم القطعة / رقم صنف المورد / الوصف العربي / الكمية / موقع - 1)،
+ * وأسفل الصفحة: قام بالتجهيز، قام بالمراجعة، قام بالارسال، والملاحظة.
+ * الإحداثيات بالنقطة (A4 = 595×842)، y من أسفل الصفحة مثل ملف الـ PDF.
+ */
+function clearanceHtml(c, order, stamp, items, seller, phone, extra) {
   const b = BRANCHES[c.branch];
-  const rows = items.map((it, i) => `<tr><td>${i + 1}</td><td>1</td><td class="ltr">${it[0]}</td><td class="ltr">${it[1]}</td><td>${esc(it[2])}</td><td>${it[3]}</td></tr>`).join('');
+  const [sellerNo, ...sellerName] = String(seller).split(' ');
+  const at = (y, size = 9) => `top:${(842 - y - size * 0.82).toFixed(1)}pt`;
+  const R = (x) => `right:${(595 - x).toFixed(1)}pt`;
+  const rows = items.map((it, i) => `<tr><td class="r">ب${i + 1}</td><td class="r">${i + 1}</td><td class="r ltr">${it[0]}</td><td></td><td class="r">${esc(it[2])}</td><td class="r">${it[3]}</td><td></td></tr>`).join('');
   return `<!doctype html><html dir="rtl"><head><meta charset="utf-8"><style>
-    body{font-family:Arial,'Segoe UI';font-size:13px;margin:34px 40px;color:#111}
-    .head{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:22px}
-    .head div{line-height:2}.c{text-align:center}.l{text-align:left}
-    table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #555;padding:7px 8px;text-align:center}
-    th{font-weight:bold}td:nth-child(5){text-align:right}.ltr{direction:ltr}
-    .foot{display:flex;justify-content:space-between;margin-top:46px}
+    @page { size: A4; margin: 0 }
+    html, body { margin: 0; width: 595pt; height: 842pt; }
+    body { position: relative; font-family: Tahoma, Arial, sans-serif; font-size: 9pt; color: #000; }
+    .t { position: absolute; white-space: nowrap; }
+    b { font-weight: bold; }
+    .u { text-decoration: underline; }
+    table { position: absolute; top: 147pt; left: 35pt; width: 525pt; border-collapse: collapse; table-layout: fixed; }
+    th, td { border: 0.8pt solid #000; padding: 0 4pt; height: 23pt; font-size: 9pt; overflow: hidden; white-space: nowrap; }
+    th { height: 21pt; font-weight: bold; text-align: center; }
+    td.r { text-align: right; }
+    .ltr { direction: ltr; }
   </style></head><body>
-  <div class="head">
-    <div>شركة الوادي لقطع غيار السيارات<br>${esc(b.line)}<br>رقم أمر الشراء: ${order}<br>العميل : ${c.cust ? `${c.cust}&nbsp;&nbsp;&nbsp;${esc(c.name)}` : ''}<br>&nbsp;</div>
-    <div class="c">قائمة الفسوحات<br>${esc(b.line)}</div>
-    <div class="l">التاريخ : ${date}<br>البائع : ${esc(seller)}<br>الهاتف : ${phone}</div>
-  </div>
-  <table><tr><th>م</th><th>م.ف</th><th>رقم القطعة</th><th>رقم صنف المورد</th><th>الوصف العربي</th><th>الكمية</th></tr>${rows}</table>
-  <div class="foot"><span>قام بالمراجعة:</span><span>قام بالإرسال</span><span>التجهيز :</span></div>
+    <div class="t" style="${at(797)};${R(562)}">شركة الوادي لقطع غيار السيارات</div>
+    <div class="t" style="${at(780)};${R(562)}">${esc(b.line)}</div>
+    <div class="t" style="${at(762)};${R(562)}">رقم أمر الشراء: <b>${order}</b></div>
+    <div class="t" style="${at(746)};${R(562)}">العميل : <b>${c.cust}</b>&nbsp;&nbsp;&nbsp;<b>${esc(c.name)}</b></div>
+    <div class="t" style="${at(729)};${R(562)}"><b>${esc(extra.contact)}</b></div>
+    <div class="t" style="${at(711)};${R(562)}"><b>${esc(extra.district)}</b></div>
+
+    <div class="t" style="${at(797)};${R(304)}">قائمة الفسوحات</div>
+    <div class="t u" style="${at(780)};${R(304)}">${esc(b.line)}</div>
+    <div class="t" style="${at(746)};${R(300)}">البائع : <b>${esc(sellerNo)}</b></div>
+    <div class="t" style="${at(729)};${R(300)}"><b>${esc(sellerName.join(' '))}</b></div>
+    <div class="t" style="${at(711)};${R(318)}">الهاتف <b>${phone}</b></div>
+
+    <div class="t" style="${at(797)};${R(159)}">التاريخ : <b>${stamp}</b></div>
+    <div class="t" style="${at(780)};${R(159)}">صفحة 1 من 1</div>
+    <div class="t" style="${at(762)};${R(159)}">رقم التسلسل : <b>${extra.serial}</b></div>
+    <div class="t" style="${at(711)};${R(159)}"><b>${extra.phone2}</b></div>
+
+    <table>
+      <colgroup><col style="width:26pt"><col style="width:31pt"><col style="width:123pt"><col style="width:80pt"><col style="width:179.5pt"><col style="width:35.5pt"><col style="width:50pt"></colgroup>
+      <tr><th>م.</th><th>م.ف</th><th>رقم القطعة</th><th>رقم صنف المورد</th><th>الوصف العربي</th><th>الكمية</th><th>موقع - 1</th></tr>
+      ${rows}
+    </table>
+
+    <div class="t" style="${at(64)};${R(562)}">قام بالتجهيز :</div>
+    <div class="t" style="${at(64)};${R(320)}">قام بالمراجعة:</div>
+    <div class="t" style="${at(64)};${R(77)}">قام بالارسال :</div>
+    <div class="t" style="${at(53)};${R(562)}">ملاحظة : ${esc(extra.note)}</div>
   </body></html>`;
 }
 
@@ -182,7 +231,7 @@ function receiptHtml(c, order, courier) {
 }
 
 // ---------------------------------------------------------------- التشغيل
-(async () => {
+if (!process.env.DEMO_PREVIEW) (async () => {
   const list = new Set(require(path.join(ROOT, 'inovces', 'customers-list.default.json')).customers.map(c => String(c.number).replace(/^0+/, '')));
   const real = CLEARANCES.filter(c => c.cust && c.cust !== '1001' && list.has(c.cust));
   if (real.length) throw new Error('أرقام عملاء حقيقيين في بيانات العرض: ' + real.map(c => c.cust).join(', '));
@@ -232,12 +281,20 @@ function receiptHtml(c, order, courier) {
     const used = new Set();
     while (items.length < n) { const i = Math.floor(r() * PARTS.length); if (used.has(i)) continue; used.add(i); items.push([...PARTS[i], 1 + Math.floor(r() * 6)]); }
     const qty = items.reduce((s, it) => s + it[3], 0);
-    const dd = String(today.getDate()).padStart(2, '0'); const mm = String(today.getMonth() + 1).padStart(2, '0');
-    const date = `${dd}/${mm}/${today.getFullYear()}`;
+    const p2 = (n) => String(n).padStart(2, '0');
+    const t = new Date(today.getTime() - Math.floor(r() * 90) * 60000);
+    const date = `${t.getFullYear()}/${p2(t.getMonth() + 1)}/${p2(t.getDate())} ${p2(t.getHours())}:${p2(t.getMinutes())}:${p2(t.getSeconds())}`;
     const seller = SELLERS[Math.floor(r() * SELLERS.length)];
     const phone = '05' + String(Math.floor(10000000 + r() * 89999999));
-    await page.setContent(clearanceHtml(c, order, date, items, seller, phone), { waitUntil: 'load' });
-    const pdf = Buffer.from(await page.pdf({ format: 'A4', printBackground: true }));
+    const extra = {
+      contact: CONTACTS[Math.floor(r() * CONTACTS.length)],
+      district: DISTRICTS[Math.floor(r() * DISTRICTS.length)],
+      serial: String(159000 + Math.floor(r() * 900)),
+      phone2: '01' + String(Math.floor(20000000 + r() * 79999999)),
+      note: c.name.replace(/^(مؤسسة|شركة|ورشة|مركز)s+/, '')
+    };
+    await page.setContent(clearanceHtml(c, order, date, items, seller, phone, extra), { waitUntil: 'load' });
+    const pdf = Buffer.from(await page.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true }));
     const meta = {
       doc_type: 'clearance', doc_no: String(order), sales_order_no: String(order),
       customer_number: c.cust || null, customer_name: c.name || null,
