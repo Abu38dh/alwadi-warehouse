@@ -15,6 +15,7 @@ const reports = require('../services/reports');
 const customerReport = require('../services/customer-report');
 const { buildXlsx } = require('../services/xlsx-writer');
 const dataAdmin = require('../services/data-admin');
+const demo = require('../services/demo');
 const { formatRiyadh } = require('../services/time');
 
 function adminRouter({ config, db, engine = null }) {
@@ -446,7 +447,7 @@ function adminRouter({ config, db, engine = null }) {
 
   router.get('/data', requireSuper, async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.render('admin-data', { title: 'بيانات المنصة', counts: await dataAdmin.counts(db) });
+    res.render('admin-data', { title: 'بيانات المنصة', counts: await dataAdmin.counts(db), demo: await demo.demoCounts(db) });
   });
 
   router.get('/data/backup.json', requireSuper, async (req, res) => {
@@ -455,6 +456,14 @@ function adminRouter({ config, db, engine = null }) {
     const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
     res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="alwadi-backup-${stamp}.json"`, 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(data, null, 1));
+  });
+
+  // بيانات العرض: تنحذف بعد العرض (بس اللي عليه علامة العرض)
+  router.post('/data/demo/remove', requireSuper, async (req, res) => {
+    const before = await demo.removeDemo(db);
+    await audit(db, { userId: req.user.id, action: 'demo_removed', details: `docs=${before.documents} users=${before.users}`, ip: req.ip });
+    auth.flash(req, 'success', `انحذفت بيانات العرض: ${before.documents} فسح و ${before.users} حساب و ${before.workers + before.couriers} اسم موظف/موصل. بياناتكم الحقيقية ما انلمست.`);
+    res.redirect('/admin/data');
   });
 
   // ---------- الربط مع البرنامج ----------

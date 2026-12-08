@@ -23,4 +23,16 @@
   <a class="btn btn-ghost" href="/admin/data/backup.json"><%- icon('download') %> تحميل النسخة</a>
 </section>
 
+<% if (demo && (demo.documents || demo.users || demo.workers || demo.couriers)) { %>
+<section class="card">
+  <h2><%- icon('info') %> بيانات العرض</h2>
+  <p>على المنصة الحين بيانات عرض (عليها علامة): <strong><%= demo.documents %></strong> فسح · <%= demo.users %> حساب · <%= demo.workers %> موظف · <%= demo.couriers %> موصل.</p>
+  <p class="muted">الحذف ما يلمس إلا بيانات العرض. بياناتكم الحقيقية تبقى.</p>
+  <form method="post" action="/admin/data/demo/remove" class="form form-tight" data-once data-confirm="تحذف بيانات العرض كلها؟" data-confirm-danger>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <button type="submit" class="btn btn-danger">حذف بيانات العرض</button>
+  </form>
+</section>
+<% } %>
+
 <%- include('partials/foot') %>

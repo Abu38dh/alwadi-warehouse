@@ -141,6 +141,44 @@ test('بيانات المنصة: للمالك بس، النسخة بدون أس�
   } finally { await site.close(); }
 });
 
+test('بيانات العرض: تنحذف كلها بضغطة، والبيانات الحقيقية ما تنلمس', async () => {
+  const site = await startSite({ superadminUsername: 'owner' });
+  try {
+    const admin = await setupAdmin(site);
+    const key = await newKey(admin);
+    const real = fakePdf('real-clearance');
+    const demoPdf = fakePdf('demo-clearance');
+    const realId = (await (await upload(site, key, real, clearanceMeta(real, { doc_no: '1900001', source_device: 'ACC-PC-1' }))).json()).id;
+    const demoId = (await (await upload(site, key, demoPdf, clearanceMeta(demoPdf, { doc_no: '1912001', source_device: 'DEMO' }))).json()).id;
+    const now = new Date().toISOString();
+    const hash = await auth.hashPassword(site.config, 'owner-secret-1');
+    site.db.prepare("INSERT INTO users (username, password_hash, full_name, role, active, created_at) VALUES ('owner', ?, 'المالك', 'admin', 1, ?)").run(hash, now);
+    site.db.prepare("INSERT INTO users (username, password_hash, full_name, role, active, branch, created_at) VALUES ('demo.jeddah', ?, 'مستودع جدة', 'warehouse', 1, NULL, ?)").run(hash, now);
+    site.db.prepare("INSERT INTO workers (name, active, created_at) VALUES ('أحمد سالم', 1, ?)").run(now);
+    site.db.prepare("INSERT INTO workers (name, active, created_at) VALUES ('موظف حقيقي', 1, ?)").run(now);
+
+    // حساب العرض يحرّك فسح العرض (سجل + رسالة عميل)
+    const demoUser = browser(site.base);
+    assert.equal((await demoUser.post('/login', { username: 'demo.jeddah', password: 'owner-secret-1' })).status, 302);
+    await demoUser.post(`/documents/${demoId}/advance`, { expected_status: 'received', worker_name: 'أحمد سالم' }, `/documents/${demoId}`);
+
+    const owner = browser(site.base);
+    await owner.post('/login', { username: 'owner', password: 'owner-secret-1' });
+    assert.match(await owner.html('/admin/data'), /حذف بيانات العرض/);
+    await owner.post('/admin/data/demo/remove', {}, '/admin/data');
+
+    const ids = site.db.prepare('SELECT id FROM documents').all().map(r => r.id);
+    assert.deepEqual(ids, [realId], 'فسح العرض انحذف والحقيقي باقي');
+    assert.equal(site.db.prepare('SELECT COUNT(*) AS n FROM document_events WHERE document_id = ?').get(demoId).n, 0);
+    assert.equal(site.db.prepare("SELECT COUNT(*) AS n FROM users WHERE username = 'demo.jeddah'").get().n, 0, 'حساب العرض انحذف');
+    assert.deepEqual(site.db.prepare('SELECT name FROM workers').all().map(r => r.name), ['موظف حقيقي'], 'اسم العرض انحذف والحقيقي باقي');
+    assert.throws(() => site.db.prepare('DELETE FROM document_events').run(), /append-only/, 'حماية السجل رجعت');
+    assert.ok(!(await owner.html('/admin/data')).includes('حذف بيانات العرض'), 'القسم يختفي لما ما يبقى شي');
+    // غير المالك ما يقدر
+    assert.equal((await admin.post('/admin/data/demo/remove', {}, '/admin/users')).status, 404);
+  } finally { await site.close(); }
+});
+
 test('جهاز فرع موقوف ما يرجع لو أعاد التركيب باسم كمبيوتر ثاني، والأجهزة الشغّالة ما تتأثر', async () => {
   const site = await startSite();
   try {

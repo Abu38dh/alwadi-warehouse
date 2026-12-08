@@ -1,0 +1,70 @@
+/**
+ * بيانات العرض (للعرض على الإدارة): كل شي فيها عليه علامة، وتنحذف بعد العرض بضغطة من صفحة المالك.
+ * الحذف ما يلمس إلا اللي عليه علامة العرض:
+ *  - الفسوحات اللي جهازها "DEMO" (مع ملفاتها وسجلها وسنداتها ورسائلها)
+ *  - حسابات الدخول اللي اسمها يبدأ بـ "demo."
+ *  - أسماء الموظفين والموصلين اللي في القوائم تحت (ولو انستخدم اسم منها في فسح حقيقي، ما ينحذف)
+ * السكربت اللي يرفع بيانات العرض: deploy/demo-seed.js (يستخدم نفس العلامات).
+ */
+const DEMO_DEVICE = 'DEMO';
+const DEMO_USER_PREFIX = 'demo.';
+const DEMO_WORKERS = ['أحمد سالم', 'خالد العتيبي', 'فهد الدوسري', 'سعد القحطاني', 'عبدالله الحربي', 'محمد الشهري'];
+const DEMO_COURIERS = ['ناصر الغامدي', 'تركي الزهراني', 'بندر المطيري', 'يوسف العنزي'];
+
+const EVENT_TRIGGERS_DROP = 'DROP TRIGGER IF EXISTS document_events_no_update; DROP TRIGGER IF EXISTS document_events_no_delete;';
+const EVENT_TRIGGERS_CREATE = `
+CREATE TRIGGER document_events_no_update BEFORE UPDATE ON document_events
+BEGIN SELECT RAISE(ABORT, 'document_events is append-only'); END;
+CREATE TRIGGER document_events_no_delete BEFORE DELETE ON document_events
+BEGIN SELECT RAISE(ABORT, 'document_events is append-only'); END;`;
+
+const inList = (arr) => arr.map(() => '?').join(', ');
+
+async function demoCounts(db) {
+  const one = async (sql, ...p) => (await db.prepare(sql).get(...p)).n;
+  return {
+    documents: await one('SELECT COUNT(*) AS n FROM documents WHERE source_device = ?', DEMO_DEVICE),
+    users: await one("SELECT COUNT(*) AS n FROM users WHERE username LIKE ?", `${DEMO_USER_PREFIX}%`),
+    workers: await one(`SELECT COUNT(*) AS n FROM workers WHERE name IN (${inList(DEMO_WORKERS)})`, ...DEMO_WORKERS),
+    couriers: await one(`SELECT COUNT(*) AS n FROM couriers WHERE name IN (${inList(DEMO_COURIERS)})`, ...DEMO_COURIERS)
+  };
+}
+
+/** حذف بيانات العرض كلها في عملية واحدة. @returns الأعداد قبل الحذف */
+async function removeDemo(db) {
+  const before = await demoCounts(db);
+  await db.transaction(async (tx) => {
+    const docIds = (await tx.prepare('SELECT id FROM documents WHERE source_device = ?').all(DEMO_DEVICE)).map(r => r.id);
+    if (docIds.length) {
+      const ids = inList(docIds);
+      const files = (await tx.prepare(`SELECT path FROM document_files WHERE document_id IN (${ids}) AND path != ''
+        UNION SELECT path FROM document_attachments WHERE document_id IN (${ids})`).all(...docIds, ...docIds)).map(r => r.path);
+      if (files.length) await tx.prepare(`DELETE FROM file_chunks WHERE key IN (${inList(files)})`).run(...files);
+      await tx.exec(EVENT_TRIGGERS_DROP);
+      await tx.prepare(`DELETE FROM wa_notifications WHERE document_id IN (${ids})`).run(...docIds);
+      await tx.prepare(`DELETE FROM document_attachments WHERE document_id IN (${ids})`).run(...docIds);
+      await tx.prepare(`DELETE FROM document_events WHERE document_id IN (${ids})`).run(...docIds);
+      await tx.prepare(`DELETE FROM document_files WHERE document_id IN (${ids})`).run(...docIds);
+      await tx.prepare(`DELETE FROM documents WHERE id IN (${ids})`).run(...docIds);
+      await tx.exec(EVENT_TRIGGERS_CREATE);
+    }
+    // حسابات العرض: سجل العمليات يبقى (بدون اسم الحساب)، وجلساتها تنتهي
+    const userIds = (await tx.prepare('SELECT id FROM users WHERE username LIKE ?').all(`${DEMO_USER_PREFIX}%`)).map(r => r.id);
+    if (userIds.length) {
+      const uids = inList(userIds);
+      await tx.prepare(`UPDATE audit_log SET user_id = NULL WHERE user_id IN (${uids})`).run(...userIds);
+      await tx.prepare(`DELETE FROM sessions WHERE json_extract(data, '$.userId') IN (${uids})`).run(...userIds);
+      await tx.prepare(`DELETE FROM users WHERE id IN (${uids})`).run(...userIds);
+    }
+    // أسماء العرض: بس اللي ما انستخدمت في أي فسح باقي
+    await tx.prepare(`DELETE FROM workers WHERE name IN (${inList(DEMO_WORKERS)})
+      AND id NOT IN (SELECT preparer_worker_id FROM documents WHERE preparer_worker_id IS NOT NULL)
+      AND id NOT IN (SELECT worker_id FROM document_events WHERE worker_id IS NOT NULL)`).run(...DEMO_WORKERS);
+    await tx.prepare(`DELETE FROM couriers WHERE name IN (${inList(DEMO_COURIERS)})
+      AND id NOT IN (SELECT courier_id FROM documents WHERE courier_id IS NOT NULL)
+      AND id NOT IN (SELECT courier_id FROM document_events WHERE courier_id IS NOT NULL)`).run(...DEMO_COURIERS);
+  });
+  return before;
+}
+
+module.exports = { DEMO_DEVICE, DEMO_USER_PREFIX, DEMO_WORKERS, DEMO_COURIERS, demoCounts, removeDemo };
