@@ -61,7 +61,7 @@ test('دورة المستند كاملة: وصل ← قيد التجهيز ← �
     assert.equal((await w.store.get('/handover?ids=1')).headers.get('location'), '/documents/1', 'الرابط القديم يفتح صفحة الفسح');
 
     const done = await w.store.postAndFollow('/handover', { courier_id: courierId, doc_ids: [1] }, '/documents/1');
-    assert.match(done.html, /تم تسليم مستند واحد للموصل موصل التجربة/);
+    assert.match(done.html, /تم تسليم مستند واحد للمخرج موصل التجربة/);
     const d = w.doc(1);
     assert.equal(d.status, 'handed_to_courier');
     assert.equal(d.courier_id, courierId);
@@ -80,7 +80,7 @@ test('دورة المستند كاملة: وصل ← قيد التجهيز ← �
 
     // الإدارة تشوف السجل كاملاً بالأسماء
     page = await w.admin.html('/documents/1');
-    assert.match(page, /سُلّم للموصل: موصل التجربة/);
+    assert.match(page, /سُلّم للمخرج: موصل التجربة/);
     assert.match(page, /مسؤول المستودع/);
   } finally { await w.site.close(); }
 });
@@ -141,7 +141,7 @@ test('تسليم عدة مستندات لنفس الموصل دفعة واحدة
     assert.doesNotMatch(await w.store.html('/documents/4'), /action="\/handover"/);
 
     const r = await w.store.postAndFollow('/handover', { courier_id: courierId, doc_ids: [1, 2, 3, 4] }, '/documents');
-    assert.match(r.html, /تم تسليم 3 مستندات للموصل موصل الدفعة/);
+    assert.match(r.html, /تم تسليم 3 مستندات للمخرج موصل الدفعة/);
     assert.match(r.html, /مستند واحد ما انسلّم/);
     for (const id of [1, 2, 3]) {
       assert.equal(w.doc(id).status, 'handed_to_courier');
@@ -173,9 +173,9 @@ test('التسليم يحتاج موصلاً فعّالاً من القائمة 
     assert.equal(r.location, '/documents/1', 'الخطأ يرجع لصفحة الفسح');
     assert.match(r.html, /موقوف/);
     r = await w.store.postAndFollow('/handover', { doc_ids: [1] }, '/documents/1');
-    assert.match(r.html, /اختر الموصل/);
+    assert.match(r.html, /اختر اسم المخرج/);
     r = await w.store.postAndFollow('/handover', { courier_id: 9999, doc_ids: [1] }, '/documents/1');
-    assert.match(r.html, /اختر الموصل/);
+    assert.match(r.html, /اختر اسم المخرج/);
     r = await w.store.postAndFollow('/handover', { courier_id: active }, '/documents/1');
     assert.match(r.html, /حدّد مستنداً/);
     assert.equal(w.doc(1).status, 'prepared');
@@ -338,7 +338,7 @@ test('مسؤول المستودع يشوف المفتوحة فقط: المسلَ
     assert.equal(handed.status, 200);
     const handedHtml = await handed.text();
     assert.match(handedHtml, /انسلّم للموصل/);
-    assert.match(handedHtml, /الموصل: موصل/);
+    assert.match(handedHtml, /المخرج: موصل/);
     assert.doesNotMatch(handedHtml, /\/documents\/1\/(view|advance|notes)/);
     assert.equal((await w.admin.get('/documents/1')).status, 200);
     // لا ملاحظة ولا إجراء على مستند مسلَّم من حساب المسؤول
@@ -495,7 +495,7 @@ test('قاعدة موجودة من المرحلة 1 (فيها بيانات) تت
 
     await (await openDb({ dataDir })).close();
     db = new Database(path.join(dataDir, 'warehouse.sqlite'));
-    assert.deepEqual(db.prepare('SELECT name FROM schema_migrations ORDER BY name').all().map(r => r.name), ['001_init.sql', '002_workflow.sql', '003_workers.sql', '004_notifications.sql', '005_branches.sql', '006_branch_scoping.sql', '007_branch_names.sql', '008_documents_branch.sql', '009_generic_customer_names.sql', '010_attachments.sql', '011_items.sql', '012_file_chunks.sql', '013_engine_commands.sql']);
+    assert.deepEqual(db.prepare('SELECT name FROM schema_migrations ORDER BY name').all().map(r => r.name), ['001_init.sql', '002_workflow.sql', '003_workers.sql', '004_notifications.sql', '005_branches.sql', '006_branch_scoping.sql', '007_branch_names.sql', '008_documents_branch.sql', '009_generic_customer_names.sql', '010_attachments.sql', '011_items.sql', '012_file_chunks.sql', '013_engine_commands.sql', '014_checker_delivery.sql']);
     assert.ok(db.prepare('PRAGMA table_info(document_events)').all().some(c => c.name === 'ref_event_id'));
     assert.ok(db.prepare('PRAGMA table_info(documents)').all().some(c => c.name === 'preparer_worker_id'));
     assert.equal(db.prepare('SELECT customer_number FROM documents WHERE id = 1').get().customer_number, '3339');
@@ -508,4 +508,70 @@ test('قاعدة موجودة من المرحلة 1 (فيها بيانات) تت
     if (db) db.close();
     try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch (_) {}
   }
+});
+
+// ==========================================================
+// المشيك + نوع التوصيل (مخرج / سواق)
+// ==========================================================
+
+test('تم التجهيز يحتاج اسم المشيك، ويطلع في صفحة الفسح والسجل، والتصحيح يمسحه', async () => {
+  const w = await world();
+  try {
+    await w.advance(w.store, 1, 'received', 'أحمد');
+    let page = await w.store.html('/documents/1');
+    assert.match(page, /مين شيّك على الطلب؟/);
+    assert.match(page, /جهّزه: <strong>أحمد<\/strong>/);
+    assert.doesNotMatch(page, /name="checker_name" value="أحمد"/, 'اللي جهّز ما يطلع في قائمة المشيك');
+
+    // بدون مشيك: ما يتقدّم
+    let r = await w.store.postAndFollow('/documents/1/advance', { expected_status: 'preparing', checker: null }, '/documents/1');
+    assert.match(r.html, /اختر اسم المشيك/);
+    assert.equal(w.doc(1).status, 'preparing');
+
+    r = await w.store.postAndFollow('/documents/1/advance', { expected_status: 'preparing', checker_name_new: 'خالد' }, '/documents/1');
+    assert.match(r.html, /تم التجهيز — شيّك عليه خالد/);
+    const d = w.doc(1);
+    assert.equal(d.status, 'prepared');
+    assert.equal(w.site.db.prepare('SELECT name FROM workers WHERE id = ?').get(d.checker_worker_id).name, 'خالد');
+    page = await w.admin.html('/documents/1');
+    assert.match(page, /المشيك: خالد/);
+    assert.match(page, /تم التجهيز — شيّك عليه خالد/);
+
+    await w.admin.post('/documents/1/correct', { expected_status: 'prepared', reason: 'المشيك غلط' }, '/documents/1');
+    assert.equal(w.doc(1).checker_worker_id, null, 'التصحيح يمسح المشيك');
+  } finally { await w.site.close(); }
+});
+
+test('التسليم: لازم نوع التوصيل — المخرج اسمه + سند، والسواق اسمه بس', async () => {
+  const w = await world({ docs: 3 });
+  try {
+    for (const id of [1, 2, 3]) await w.prepare(id);
+    // بدون نوع
+    let r = await w.store.postAndFollow('/handover', { doc_ids: 1, courier_name: 'ناصر', delivery_type: null }, '/documents/1');
+    assert.match(r.html, /اختر نوع التوصيل: مخرج أو سواق/);
+    assert.equal(w.doc(1).status, 'prepared');
+    // مخرج بدون سند
+    r = await w.store.postAndFollow('/handover', { doc_ids: 1, courier_name: 'ناصر', delivery_type: 'outgoing', receipt: null }, '/documents/1');
+    assert.match(r.html, /أرفق سند التسليم/);
+    assert.equal(w.doc(1).status, 'prepared');
+    // مخرج مع سند
+    r = await w.store.postAndFollow('/handover', { doc_ids: 1, courier_name: 'ناصر', delivery_type: 'outgoing' }, '/documents/1');
+    assert.match(r.html, /تم تسليم مستند واحد للمخرج ناصر/);
+    assert.equal(w.doc(1).delivery_type, 'outgoing');
+    assert.equal(w.site.db.prepare('SELECT COUNT(*) AS n FROM document_attachments WHERE document_id = 1').get().n, 1);
+    // سواق بدون سند
+    r = await w.store.postAndFollow('/handover', { doc_ids: 2, courier_name: 'بندر', delivery_type: 'driver', receipt: null }, '/documents/2');
+    assert.match(r.html, /تم تسليم مستند واحد للسواق بندر/);
+    assert.equal(w.doc(2).status, 'handed_to_courier');
+    assert.equal(w.doc(2).delivery_type, 'driver');
+    assert.equal(w.site.db.prepare('SELECT COUNT(*) AS n FROM document_attachments WHERE document_id = 2').get().n, 0);
+    const page = await w.admin.html('/documents/2');
+    assert.match(page, /السواق: بندر/);
+    assert.match(page, /سُلّم للسواق: بندر/);
+    assert.match(await w.admin.html('/documents/1'), /المخرج: ناصر/);
+    // نوع غلط
+    r = await w.store.postAndFollow('/handover', { doc_ids: 3, courier_name: 'بندر', delivery_type: 'plane', receipt: null }, '/documents/3');
+    assert.match(r.html, /اختر نوع التوصيل/);
+    assert.equal(w.doc(3).status, 'prepared');
+  } finally { await w.site.close(); }
 });

@@ -61,7 +61,9 @@ test('تقرير اليوم: وصل وتجهّز وانسلّم، الموظفي
     assert.equal(kpi('تم التجهيز'), '2');
     assert.equal(kpi('سُلّم للموصل'), '1');
     assert.match(html, /<strong>محمد<\/strong><span class="rep-cell-sub">فرع جدة<\/span><\/td>\s*<td class="num">2<\/td>\s*<td class="num"><span class="rep-count">—</, 'محمد جهّز اثنين (بدون جدول أصناف = شرطة)');
-    assert.match(html, /<strong>ناصر<\/strong><span class="rep-cell-sub">فرع جدة<\/span><\/td>\s*<td class="num"><span class="rep-count">1</);
+    assert.match(html, /<strong>ناصر<\/strong><span class="rep-cell-sub">فرع جدة<\/span><\/td>\s*<td class="num">1<\/td>\s*<td class="num">—<\/td>\s*<td class="num"><span class="rep-count">1</, 'ناصر استلم واحد كمخرج');
+    // المشيك (الاختبارات تكتب "مشيك" وقت تم التجهيز): شيّك على الاثنين
+    assert.equal((await reports.buildReport(w.site.db, reports.resolvePeriod({}))).workers.find(x => x.name === 'مشيك').checked, 2);
     assert.match(html, /حسب الفرع/);
     assert.match(html, /مؤسسة|عميل a/);
     assert.doesNotMatch(html, /أبطأ الفسوحات/, "ما نرتّب الفسوحات بالأبطأ (بدون حكم على التأخير)");

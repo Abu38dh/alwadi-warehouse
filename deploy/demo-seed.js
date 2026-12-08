@@ -33,8 +33,8 @@ if (!ADMIN_USER || !ADMIN_PASS || !DEMO_PASS) { console.error('E2E_ADMIN_USER / 
 const BRANCHES = {
   'جدة': { line: 'جده - كيلو 2', account: 'demo.jeddah', label: 'مستودع جدة', workers: ['أحمد', 'خالد'], couriers: ['ناصر', 'تركي'] },
   'الرياض': { line: 'الرياض - السلي', account: 'demo.riyadh', label: 'مستودع الرياض', workers: ['فهد', 'سعد'], couriers: ['بندر'] },
-  'القصيم': { line: 'بريدة - الصناعية', account: 'demo.qassim', label: 'مستودع القصيم', workers: ['عبدالله'], couriers: [] },
-  'خميس مشيط': { line: 'خميس مشيط - الصناعية', account: 'demo.khamis', label: 'مستودع خميس مشيط', workers: ['محمد'], couriers: [] }
+  'القصيم': { line: 'بريدة - الصناعية', account: 'demo.qassim', label: 'مستودع القصيم', workers: ['عبدالله', 'سلمان'], couriers: [] },
+  'خميس مشيط': { line: 'خميس مشيط - الصناعية', account: 'demo.khamis', label: 'مستودع خميس مشيط', workers: ['محمد', 'علي'], couriers: [] }
 };
 const SHARED_COURIER = 'يوسف'; // لكل الفروع
 // أسماء الأشخاص في العرض: الاسم الأول بس (بدون أسماء عوائل)
@@ -59,14 +59,14 @@ const CLEARANCES = [
   { branch: 'جدة', cust: '3870', name: 'ورشة الصقر للسيارات', plan: 'preparing' },
   { branch: 'جدة', cust: '5104', name: 'مؤسسة الأمل التجارية', plan: 'preparing' },
   { branch: 'جدة', cust: '2786', name: 'ورشة النجم الذهبي', plan: 'new' },
-  { branch: 'الرياض', cust: '4095', name: 'شركة المسار للتجارة', plan: 'handed' },
+  { branch: 'الرياض', cust: '4095', name: 'شركة المسار للتجارة', plan: 'handed', delivery: 'driver' },
   { branch: 'الرياض', cust: '7208', name: 'مؤسسة الريان لقطع الغيار', plan: 'ready' },
   { branch: 'الرياض', cust: '3549', name: 'مركز الوفاء للصيانة', plan: 'preparing', note: 'التسليم بعد العصر حسب طلب العميل' },
   { branch: 'الرياض', cust: '5867', name: 'ورشة الإتقان', plan: 'new' },
   { branch: 'القصيم', cust: '6640', name: 'مؤسسة القمة لقطع الغيار', plan: 'handed' },
   { branch: 'القصيم', cust: '2913', name: 'ورشة الخليج', plan: 'preparing' },
   { branch: 'القصيم', cust: '8132', name: 'مركز السلام للسيارات', plan: 'new' },
-  { branch: 'خميس مشيط', cust: '2158', name: 'مؤسسة الجنوب لقطع الغيار', plan: 'handed' },
+  { branch: 'خميس مشيط', cust: '2158', name: 'مؤسسة الجنوب لقطع الغيار', plan: 'handed', delivery: 'driver' },
   { branch: 'خميس مشيط', cust: '3664', name: 'ورشة السراة', plan: 'ready' },
   { branch: 'خميس مشيط', cust: '7425', name: 'مركز عسير للصيانة', plan: 'new' },
   // فسح لقروب التجربة يبقى "وصل للمستودع": يتحرّك قدام الإدارة وقت العرض والرسائل توصل القروب لحظتها
@@ -292,18 +292,27 @@ function receiptHtml(c, order, courier) {
       if (m) await s.post(`${doc}/shortages/${m[1]}/close`, { resolution: c.closeShortage }, doc);
     }
     if (c.plan === 'preparing') { console.log(`→ #${c.id} قيد التجهيز (${worker})`); return; }
-    await s.post(`${doc}/advance`, { expected_status: 'preparing' }, doc);
-    if (c.plan === 'ready') { console.log(`→ #${c.id} جاهز`); return; }
+    // المشيك: موظف ثاني من نفس الفرع (غير اللي جهّز)
+    const checker = b.workers.find(x => x !== worker) || worker;
+    const fin = await s.post(`${doc}/advance`, { expected_status: 'preparing', checker_name: checker }, doc);
+    if (!/شيّك عليه/.test(fin.text)) throw new Error(`تم التجهيز #${c.id} فشل: ${fin.text}`);
+    if (c.plan === 'ready') { console.log(`→ #${c.id} جاهز (المشيك ${checker})`); return; }
+    // التسليم: مخرج (اسمه + سند) أو سواق (اسمه بس)
+    const delivery = c.delivery || 'outgoing';
     const courier = b.couriers[0] || SHARED_COURIER;
-    await page.setViewport({ width: 640, height: 420 });
-    await page.setContent(receiptHtml(c, c.order, courier), { waitUntil: 'load' });
-    const jpg = Buffer.from(await page.screenshot({ type: 'jpeg', quality: 80, fullPage: true }));
     const fd = new FormData();
     fd.append('doc_ids', String(c.id));
+    fd.append('delivery_type', delivery);
     fd.append('courier_name', courier);
-    fd.append('receipt', new Blob([jpg], { type: 'image/jpeg' }), 'receipt.jpg');
+    if (delivery === 'outgoing') {
+      await page.setViewport({ width: 640, height: 420 });
+      await page.setContent(receiptHtml(c, c.order, courier), { waitUntil: 'load' });
+      const jpg = Buffer.from(await page.screenshot({ type: 'jpeg', quality: 80, fullPage: true }));
+      fd.append('receipt', new Blob([jpg], { type: 'image/jpeg' }), 'receipt.jpg');
+    }
     const h = await s.postFiles('/handover', fd, doc);
-    console.log(`→ #${c.id} سُلّم للموصل ${courier}: ${h.text}`);
+    if (!/تم تسليم/.test(h.text)) throw new Error(`التسليم #${c.id} فشل: ${h.text}`);
+    console.log(`→ #${c.id} ${h.text}`);
     if (waitMessages) console.log(`   رسالة "تم الشحن": ${await waitSent(c.id, /شحن|سُلّم/)}`);
   }
 
@@ -323,7 +332,7 @@ function receiptHtml(c, order, courier) {
     // كل فسوحات العرض تتحرّك بهدوء (ولا رسالة لقروب العميل). القروب يوصله بس اللي يتحرّك قدام الإدارة وقت العرض.
     const others = created;
     for (const c of others) await move(c);
-    for (const c of others.filter(x => x.plan === 'handed')) console.log(`   سند #${c.id}: ${await waitSent(c.id, /شحن|سُلّم/)}`);
+    for (const c of others.filter(x => x.plan === 'handed' && (x.delivery || 'outgoing') === 'outgoing')) console.log(`   سند #${c.id}: ${await waitSent(c.id, /شحن|سُلّم/)}`);
   } finally {
     if (restoreTestPhone) { const r = await restoreTestPhone(); console.log('رقم التجربة رجع مثل ما كان:', r.text); restoreTestPhone = null; }
     const r = await writeMsgConfig(admin, msgConfig);

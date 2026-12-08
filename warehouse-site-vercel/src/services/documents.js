@@ -248,9 +248,10 @@ function present(row) {
 // preparer_name = الموظف اللي يجهّز (وللمستندات القديمة قبل إضافة الموظفين: الحساب اللي بدأ التجهيز)
 const DOC_SELECT = `
   SELECT d.*, COALESCE(w.name, pu.full_name) AS preparer_name, pu.full_name AS started_by_name,
-         hu.full_name AS handed_by_name, c.name AS courier_name
+         hu.full_name AS handed_by_name, c.name AS courier_name, ck.name AS checker_name
   FROM documents d
   LEFT JOIN workers w ON w.id = d.preparer_worker_id
+  LEFT JOIN workers ck ON ck.id = d.checker_worker_id
   LEFT JOIN users pu ON pu.id = d.preparer_user_id
   LEFT JOIN users hu ON hu.id = d.handed_by_user_id
   LEFT JOIN couriers c ON c.id = d.courier_id

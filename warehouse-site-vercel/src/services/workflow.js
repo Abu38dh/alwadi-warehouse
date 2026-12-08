@@ -2,6 +2,8 @@
  * دورة حياة المستند:
  *   وصل للمستودع ──► قيد التجهيز ──► تم التجهيز ──► سُلّم للموصل
  *
+ *  - بدء التجهيز: اسم الموظف اللي يجهّز. تم التجهيز: اسم المشيك اللي شيّك على الطلب.
+ *  - التسليم: نوع التوصيل — مخرج (اسمه + سند التسليم) أو سواق (اسمه بس).
  *  - لا قفز بين المراحل: كل إجراء ينقل خطوة واحدة فقط.
  *  - حماية من ضغطتين بنفس اللحظة: التغيير ينجح فقط إذا كانت الحالة ما زالت كما رآها المستخدم
  *    (الأولى تنجح، الثانية ترى "تغيّرت الحالة").
@@ -26,6 +28,12 @@ const PREVIOUS_STATUS = {
   preparing: 'received',
   prepared: 'preparing',
   handed_to_courier: 'prepared'
+};
+
+// نوع التوصيل وقت التسليم
+const DELIVERY_TYPES = {
+  outgoing: { label: 'مخرج', needsReceipt: true },
+  driver: { label: 'سواق', needsReceipt: false }
 };
 
 const STATUS_CHANGED_MESSAGE = 'تغيّرت حالة الفسح قبل طلبك (يمكن أحد غيّرها أو انضغط الزر مرتين). هذي حالته الحالية.';
@@ -57,9 +65,10 @@ async function addEvent(db, e) {
 
 /**
  * بدء التجهيز / تم التجهيز.
- * بدء التجهيز يحتاج اسم الموظف اللي يجهّز الطلب (من القائمة أو اسم جديد يُضاف للقائمة تلقائياً).
+ * بدء التجهيز يحتاج اسم الموظف اللي يجهّز الطلب، و"تم التجهيز" يحتاج اسم المشيك اللي شيّك عليه
+ * (من القائمة أو اسم جديد يُضاف لقائمة فرع الفسح تلقائياً).
  */
-async function advance(db, { docId, expectedStatus, user, workerName }) {
+async function advance(db, { docId, expectedStatus, user, workerName, checkerName }) {
   const step = NEXT_STEP[expectedStatus];
   if (!step) throw new WorkflowError('invalid_step', 'هذا الإجراء غير متاح لهذا المستند.');
   return db.transaction(async (tx) => {
@@ -76,7 +85,12 @@ async function advance(db, { docId, expectedStatus, user, workerName }) {
       info = await tx.prepare("UPDATE documents SET status = 'preparing', prep_started_at = ?, preparer_user_id = ?, preparer_worker_id = ? WHERE id = ? AND status = 'received'")
         .run(at, user.id, worker.id, docId);
     } else {
-      info = await tx.prepare("UPDATE documents SET status = 'prepared', prepared_at = ? WHERE id = ? AND status = 'preparing'").run(at, docId);
+      const docRow = await tx.prepare("SELECT branch FROM documents WHERE id = ? AND status = 'preparing'").get(docId);
+      if (!docRow) throw new WorkflowError('status_changed', STATUS_CHANGED_MESSAGE);
+      worker = await findOrCreateWorker(tx, checkerName, docRow.branch);
+      if (!worker) throw new WorkflowError('checker_required', 'اختر اسم المشيك اللي شيّك على الطلب أو اكتبه.');
+      info = await tx.prepare("UPDATE documents SET status = 'prepared', prepared_at = ?, checker_worker_id = ? WHERE id = ? AND status = 'preparing'")
+        .run(at, worker.id, docId);
     }
     if (info.changes !== 1) throw new WorkflowError('status_changed', STATUS_CHANGED_MESSAGE);
     const eventId = await addEvent(tx, { documentId: docId, type: 'status_change', from: expectedStatus, to: step.to, userId: user.id, workerId: worker && worker.id, text: step.eventText, at });
@@ -91,9 +105,12 @@ async function advance(db, { docId, expectedStatus, user, workerName }) {
  * receipts: سند التسليم (ملفات محفوظة من attachments.storeFiles) — ينحفظ مع كل فسح انسلّم ويروح مع رسالة الشحن للعميل.
  * @returns {{courier: object, done: number[], skipped: number[]}}
  */
-async function handOver(db, { docIds, courierId, courierName, user, receipts = [] }) {
+async function handOver(db, { docIds, courierId, courierName, deliveryType, user, receipts = [] }) {
   const ids = [...new Set((docIds || []).map(Number).filter(n => Number.isInteger(n) && n > 0))];
   if (ids.length === 0) throw new WorkflowError('no_documents', 'حدّد مستنداً واحداً على الأقل.');
+  const type = DELIVERY_TYPES[deliveryType];
+  if (!type) throw new WorkflowError('delivery_required', 'اختر نوع التوصيل: مخرج أو سواق.');
+  if (type.needsReceipt && !receipts.length) throw new WorkflowError('receipt_required', 'المخرج لازم يرفع سند التسليم (صورة أو PDF).');
   if (ids.length > 200) throw new WorkflowError('too_many', 'عدد المستندات كبير، سلّمها على دفعات.');
   return db.transaction(async (tx) => {
     let courier;
@@ -103,11 +120,11 @@ async function handOver(db, { docIds, courierId, courierName, user, receipts = [
       courier = await findOrCreateCourier(tx, courierName, first ? first.branch : null);
     } else {
       courier = await tx.prepare('SELECT id, name, active, branch FROM couriers WHERE id = ?').get(Number(courierId) || 0);
-      if (!courier) throw new WorkflowError('courier_required', 'اختر الموصل أو اكتب اسمه.');
+      if (!courier) throw new WorkflowError('courier_required', `اختر اسم ال${type.label} أو اكتبه.`);
       if (!courier.active) throw new WorkflowError('courier_inactive', `الموصل "${courier.name}" موقوف. اختر موصلاً آخر.`);
     }
     const at = new Date().toISOString();
-    const update = tx.prepare("UPDATE documents SET status = 'handed_to_courier', handed_over_at = ?, handed_by_user_id = ?, courier_id = ? WHERE id = ? AND status = 'prepared'");
+    const update = tx.prepare("UPDATE documents SET status = 'handed_to_courier', handed_over_at = ?, handed_by_user_id = ?, courier_id = ?, delivery_type = ? WHERE id = ? AND status = 'prepared'");
     const done = [];
     const skipped = [];
     const docBranch = tx.prepare('SELECT branch FROM documents WHERE id = ?');
@@ -115,8 +132,8 @@ async function handOver(db, { docIds, courierId, courierName, user, receipts = [
       // موصل فرع ثاني ما يستلم فسوحات هذا الفرع (الموصل بدون فرع = لكل الفروع)
       const doc = await docBranch.get(id);
       if (courier.branch && doc && doc.branch && doc.branch !== courier.branch) { skipped.push(id); continue; }
-      if ((await update.run(at, user.id, courier.id, id)).changes === 1) {
-        const eventId = await addEvent(tx, { documentId: id, type: 'status_change', from: 'prepared', to: 'handed_to_courier', userId: user.id, courierId: courier.id, text: 'سُلّم للموصل', at });
+      if ((await update.run(at, user.id, courier.id, deliveryType, id)).changes === 1) {
+        const eventId = await addEvent(tx, { documentId: id, type: 'status_change', from: 'prepared', to: 'handed_to_courier', userId: user.id, courierId: courier.id, text: `سُلّم لل${type.label}`, at });
         const attachmentIds = receipts.length ? await attachments.attachToDocument(tx, { docId: id, eventId, files: receipts, userId: user.id }) : [];
         await notifications.enqueueForEvent(tx, { docId: id, eventType: 'handed_to_courier', eventId, attachmentIds });
         done.push(id);
@@ -126,7 +143,7 @@ async function handOver(db, { docIds, courierId, courierName, user, receipts = [
     }
     // ما انسلّم شيء: يرجع كل شي زي ما كان (حتى اسم الموصل المكتوب ما ينضاف للقائمة)
     if (done.length === 0) throw new WorkflowError('status_changed', 'ما انسلّم شيء: حالة الفسح تغيّرت (يمكن انسلّم من قبل).');
-    return { courier, done, skipped };
+    return { courier, done, skipped, deliveryLabel: type.label };
   });
 }
 
@@ -139,8 +156,8 @@ async function correctBack(db, { docId, expectedStatus, reason, user }) {
     // بيانات المرحلة الملغاة تُفرَّغ من المستند (وتبقى محفوظة في السجل)
     const clear = {
       preparing: 'prep_started_at = NULL, preparer_user_id = NULL, preparer_worker_id = NULL',
-      prepared: 'prepared_at = NULL',
-      handed_to_courier: 'handed_over_at = NULL, handed_by_user_id = NULL, courier_id = NULL'
+      prepared: 'prepared_at = NULL, checker_worker_id = NULL',
+      handed_to_courier: 'handed_over_at = NULL, handed_by_user_id = NULL, courier_id = NULL, delivery_type = NULL'
     }[expectedStatus];
     const info = await tx.prepare(`UPDATE documents SET status = ?, ${clear} WHERE id = ? AND status = ?`).run(to, docId, expectedStatus);
     if (info.changes !== 1) throw new WorkflowError('status_changed', STATUS_CHANGED_MESSAGE);
@@ -208,6 +225,7 @@ async function listShortages(db, docId) {
 module.exports = {
   NEXT_STEP,
   PREVIOUS_STATUS,
+  DELIVERY_TYPES,
   STATUS_LABELS,
   WorkflowError,
   advance,

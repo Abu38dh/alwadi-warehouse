@@ -90,6 +90,15 @@ function browser(base) {
     },
     /** POST برمز CSRF مأخوذ من صفحة (fromPage)، والقيم المصفوفة تُرسل كحقول متكررة */
     async post(url, form = {}, fromPage) {
+      // التسليم يحتاج نوع التوصيل: الاختبارات القديمة = مخرج (اسم + سند)، إلا لو delivery_type: null
+      if (url === '/handover' && !('delivery_type' in form)) form = { ...form, delivery_type: 'outgoing' };
+      if (url === '/handover' && form.delivery_type === null) { form = { ...form }; delete form.delivery_type; }
+      // "تم التجهيز" يحتاج اسم المشيك: الاختبارات القديمة تكتب "مشيك"، إلا لو checker: null
+      if (/^\/documents\/\d+\/advance$/.test(url) && form.expected_status === 'preparing' && !('checker_name' in form) && !('checker_name_new' in form)) {
+        form = { ...form };
+        if (form.checker !== null) form.checker_name_new = 'مشيك';
+        delete form.checker;
+      }
       // التسليم للموصل يحتاج سند (إجباري): الاختبارات ترفق صورة صغيرة تلقائياً، إلا لو receipt: null
       if (url === '/handover' && form.receipt !== null) {
         const fd = new FormData();

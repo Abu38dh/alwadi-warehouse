@@ -53,7 +53,7 @@
 
   // ---------- الخطأ يطلع تحت الخانة نفسها (مو فوق الصفحة) ----------
   var ALERT_SVG = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>';
-  function errorAnchor(el) { return (el.closest && el.closest('.receipt-pick')) || el; }
+  function errorAnchor(el) { return (el.closest && (el.closest('.receipt-pick') || (el.type === 'radio' && el.closest('.choices')))) || el; }
   function errorBox(text) {
     var p = document.createElement('p');
     p.className = 'field-error';
@@ -92,7 +92,7 @@
     var list = form.querySelectorAll('[data-need]');
     var ok = true;
     for (var i = 0; i < list.length; i++) {
-      if (!isMissing(list[i])) continue;
+      if (list[i].disabled || !isMissing(list[i])) continue;
       showFieldError(list[i], list[i].getAttribute('data-need'), ok);
       ok = false;
     }
@@ -103,7 +103,13 @@
     var el = event.target;
     event.preventDefault();
     var first = el.form ? el.form.querySelector(':invalid') === el : true;
-    var text = el.getAttribute('data-need') || (el.validity && el.validity.valueMissing ? 'هذي الخانة مطلوبة.' : el.validationMessage);
+    var need = el.getAttribute('data-need');
+    // مجموعة اختيارات: رسالة الخطأ على أول اختيار فيها
+    if (!need && el.type === 'radio' && el.form) {
+      var lead = el.form.querySelector('input[type="radio"][name="' + el.name + '"][data-need]');
+      if (lead) need = lead.getAttribute('data-need');
+    }
+    var text = need || (el.validity && el.validity.valueMissing ? 'هذي الخانة مطلوبة.' : el.validationMessage);
     showFieldError(el, text, first);
   }, true);
   // أول ما يكتب أو يختار: الخطأ يروح
@@ -433,6 +439,25 @@
     setFiles(input, list);
     showReceipt(input);
   });
+
+  // نوع التوصيل: المخرج لازم سند التسليم، والسواق اسمه بس (خانة السند تختفي وما تنرسل)
+  function applyDelivery(form) {
+    var checked = form.querySelector('[data-delivery]:checked');
+    var box = form.querySelector('[data-receipt-box]');
+    var input = box && box.querySelector('[data-receipt]');
+    if (!input) return;
+    var driver = !!(checked && checked.value === 'driver');
+    box.hidden = driver;
+    input.disabled = driver;
+    if (driver) { input.removeAttribute('required'); clearFieldError(input); } else input.setAttribute('required', '');
+    var label = form.querySelector('[data-delivery-name]');
+    if (label) label.textContent = checked ? (driver ? 'مين السواق؟' : 'مين المخرج؟') : 'مين استلم الطلب؟';
+  }
+  document.addEventListener('change', function (event) {
+    var el = event.target;
+    if (el && el.hasAttribute && el.hasAttribute('data-delivery') && el.form) applyDelivery(el.form);
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-delivery]'), function (el) { if (el.checked && el.form) applyDelivery(el.form); });
 
   // قبل التسليم: الصور كلها مع بعض لازم تكون أقل من حد فيرسيل
   document.addEventListener('submit', function (event) {

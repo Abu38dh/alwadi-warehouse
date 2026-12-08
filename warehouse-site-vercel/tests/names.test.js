@@ -75,29 +75,31 @@ test('التسليم: يُكتب اسم الموصل مباشرة بدون أي 
 
     // التسليم من صفحة الفسح نفسها
     let page = await w.store.html('/documents/1');
-    assert.match(page, /مين الموصل اللي استلم الفسح؟/);
-    assert.match(page, />اسم الموصل:</);
+    assert.match(page, /تسليم الطلب/);
+    assert.match(page, /name="delivery_type" value="outgoing"/);
+    assert.match(page, /name="delivery_type" value="driver"/);
+    assert.match(page, />الاسم:</);
     assert.doesNotMatch(page, /href="\/handover"/, 'ما فيه صفحة تسليم منفصلة في القائمة');
 
     let r = await w.store.postAndFollow('/handover', { doc_ids: [1] }, '/documents');
-    assert.match(r.html, /اختر الموصل أو اكتب اسمه/);
+    assert.match(r.html, /اختر اسم المخرج أو اكتبه/);
     assert.equal(w.doc(1).status, 'prepared');
 
     r = await w.store.postAndFollow('/handover', { courier_name: 'سالم', doc_ids: [1, 2] }, '/documents');
-    assert.match(r.html, /تم تسليم مستندين للموصل سالم/);
+    assert.match(r.html, /تم تسليم مستندين للمخرج سالم/);
     assert.equal(w.doc(1).courier, 'سالم');
     assert.equal(w.doc(2).courier, 'سالم');
     assert.equal(w.count('couriers'), 1);
 
     page = await w.store.html('/documents/3');
     assert.match(page, /name="courier_id" value="\d+"[\s\S]*سالم/, 'الاسم صار في القائمة');
-    assert.match(page, /أو اكتب اسم موصل جديد/);
+    assert.match(page, /أو اكتب اسم جديد/);
 
     // نفس الاسم مكتوب مرة ثانية: ما يتكرر
     await w.store.post('/handover', { courier_name: 'سالم ', doc_ids: [3] }, '/documents');
     assert.equal(w.doc(3).courier, 'سالم');
     assert.equal(w.count('couriers'), 1);
-    assert.match(await w.admin.html('/documents/3'), /الموصل: سالم/);
+    assert.match(await w.admin.html('/documents/3'), /المخرج: سالم/);
   } finally { await w.site.close(); }
 });
 

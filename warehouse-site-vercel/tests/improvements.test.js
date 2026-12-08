@@ -60,7 +60,7 @@ test('مسؤول المستودع: البحث يقول له إن الفسح ان
 
     const res = await w.store.html('/documents?q=4242');
     assert.match(res, /سُلّم للموصل \(1\)/);
-    assert.match(res, /للموصل ناصر/);
+    assert.match(res, /للمخرج ناصر/);
     assert.match(res, /جهّزه سالم/);
     assert.match(res, /ما لقيت شيء مفتوح/);
     assert.doesNotMatch(res, new RegExp(`href="/documents/${id}"`), 'بدون رابط يفتح تفاصيله');

@@ -1,5 +1,5 @@
 /**
- * التسليم للموصل: يتم من صفحة الفسح نفسها (اختيار الموصل أو كتابة اسمه + زر "تسليم للموصل").
+ * التسليم: من صفحة الفسح نفسها — نوع التوصيل (مخرج أو سواق) + اسمه، والمخرج لازم سند التسليم.
  * هذا المسار يستقبل النموذج فقط — ما فيه صفحة تسليم منفصلة.
  * (يقبل أكثر من مستند في نفس الطلب، والمستند اللي تغيّرت حالته يُتخطى.)
  */
@@ -45,27 +45,31 @@ function handoverRouter({ config, db }) {
     // عند الخطأ: يرجع لصفحة الفسح (أو لقائمة الجاهزة لو أكثر من فسح)
     const back = ids.length === 1 ? `/documents/${ids[0]}` : '/documents?status=prepared';
     if (req.uploadError) { flash(req, 'danger', req.uploadError, 'receipt'); return res.redirect(back); }
-    let receipts;
+    // السواق ما يحتاج سند (لو أرفق واحد ينحفظ)، والمخرج لازم سند
+    const deliveryType = String(req.body.delivery_type || '');
+    const needsReceipt = !!(workflow.DELIVERY_TYPES[deliveryType] && workflow.DELIVERY_TYPES[deliveryType].needsReceipt);
+    const hasFiles = (req.files || []).some(f => f && f.buffer && f.buffer.length);
+    let receipts = [];
     try {
-      receipts = await attachments.storeFiles(db, config, req.files);
+      if (needsReceipt || hasFiles) receipts = await attachments.storeFiles(db, config, req.files);
     } catch (err) {
       if (!(err instanceof attachments.AttachmentError)) throw err;
       flash(req, 'danger', err.message, 'receipt');
       return res.redirect(back);
     }
     try {
-      const result = await workflow.handOver(db, { docIds: ids, courierId: req.body.courier_id, courierName: req.body.courier_name, user: req.user, receipts });
+      const result = await workflow.handOver(db, { docIds: ids, courierId: req.body.courier_id, courierName: req.body.courier_name, deliveryType, user: req.user, receipts });
       if (result.done.length === 0) {
         flash(req, 'warn', 'ما انسلّم شيء: حالة الفسح تغيّرت (يمكن انسلّم من قبل).');
         return res.redirect(back);
       }
-      let message = `تم تسليم ${countDocs(result.done.length)} للموصل ${result.courier.name}.`;
+      let message = `تم تسليم ${countDocs(result.done.length)} لل${result.deliveryLabel} ${result.courier.name}.`;
       if (result.skipped.length) message += ` ${countDocs(result.skipped.length)} ما انسلّم لأن حالته تغيّرت.`;
       flash(req, result.skipped.length ? 'warn' : 'success', message);
       res.redirect('/documents?status=prepared');
     } catch (err) {
       if (!(err instanceof workflow.WorkflowError)) throw err;
-      flash(req, 'danger', err.message, /^courier_/.test(err.code) ? 'courier_name' : undefined);
+      flash(req, 'danger', err.message, /^courier_/.test(err.code) ? 'courier_name' : err.code === 'delivery_required' ? 'delivery_type' : err.code === 'receipt_required' ? 'receipt' : undefined);
       res.redirect(ids.length ? back : '/documents?status=prepared');
     }
   });

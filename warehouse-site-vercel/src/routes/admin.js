@@ -319,7 +319,7 @@ function adminRouter({ config, db, engine = null }) {
           headers: people.headers,
           rows: people.rows,
           widths: people.widths,
-          textColumns: [0, 1, 10]
+          textColumns: [0, 1, 11]
         }
       ]
     });

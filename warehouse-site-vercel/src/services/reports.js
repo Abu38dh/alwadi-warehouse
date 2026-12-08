@@ -96,9 +96,10 @@ async function loadDocs(db, p, branch) {
   return (await db.prepare(`
     SELECT d.id, d.doc_no, d.doc_type, d.customer_number, d.customer_name, d.status, d.branch,
            d.received_at, d.prep_started_at, d.prepared_at, d.handed_over_at, d.has_open_shortage, d.items_count, d.items_qty,
-           w.name AS worker_name, w.branch AS worker_branch, c.name AS courier_name
+           w.name AS worker_name, w.branch AS worker_branch, c.name AS courier_name, ck.name AS checker_name, d.delivery_type
     FROM documents d
     LEFT JOIN workers w ON w.id = d.preparer_worker_id
+    LEFT JOIN workers ck ON ck.id = d.checker_worker_id
     LEFT JOIN couriers c ON c.id = d.courier_id
     WHERE ((d.received_at >= @from AND d.received_at < @to)
         OR (d.prep_started_at >= @from AND d.prep_started_at < @to)
@@ -239,6 +240,10 @@ async function buildReport(db, p, branch = null) {
     WHERE d.status = 'preparing'${bw.sql}
   `).all(...bw.params), keyOf, d => d);
   for (const k of nowPreparing.keys()) if (!wk.has(k)) wk.set(k, []);
+  // المشيك: كم طلب شيّك عليه في الفترة (يطلع في نفس جدول الموظفين)
+  const checkKey = (d) => (d.checker_name ? `${d.checker_name}\u0000${d.branch || ''}` : null);
+  const checked = groupBy(prepared, checkKey, d => d);
+  for (const k of checked.keys()) if (!wk.has(k)) wk.set(k, []);
   const workers = [...wk.entries()].map(([k, list]) => {
     const [name, br] = k.split('\u0000');
     const items = list.reduce((s, d) => s + (Number(d.items_count) || 0), 0);
@@ -255,16 +260,19 @@ async function buildReport(db, p, branch = null) {
       avgItems: withItems.length ? Math.round(items / withItems.length * 10) / 10 : null,
       share: totalItems ? Math.round(items / totalItems * 100) : (prepared.length ? Math.round(list.length / prepared.length * 100) : 0),
       inProgress: (nowPreparing.get(k) || []).length,
+      checked: (checked.get(k) || []).length,
       shortages: mine.reduce((s, d) => s + (shortageDocs.get(d.id) || 0), 0),
       docs: [...list].sort((a, b) => String(b.prepared_at).localeCompare(String(a.prepared_at)))
     };
-  }).sort((a, b) => b.items - a.items || b.count - a.count || b.inProgress - a.inProgress || a.name.localeCompare(b.name, 'ar'));
+  }).sort((a, b) => b.items - a.items || b.count - a.count || b.checked - a.checked || b.inProgress - a.inProgress || a.name.localeCompare(b.name, 'ar'));
 
   // الموصلون: كم استلموا
-  const ck = groupBy(handed, d => (d.courier_name ? `${d.courier_name}\u0000${d.branch || ''}` : null));
+  const ck = groupBy(handed, d => (d.courier_name ? `${d.courier_name}\u0000${d.branch || ''}` : null), d => d);
   const couriers = [...ck.entries()].map(([k, list]) => {
     const [name, br] = k.split('\u0000');
-    return { name, branch: br || null, count: list.length };
+    const outgoing = list.filter(d => d.delivery_type === 'outgoing').length;
+    const driver = list.filter(d => d.delivery_type === 'driver').length;
+    return { name, branch: br || null, count: list.length, outgoing, driver };
   }).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ar'));
 
   // أكثر العملاء فسوحات
@@ -281,23 +289,23 @@ const fmtMin = (m) => (m == null ? '' : Math.round(m));
 /** صفوف ملف Excel: فسح لكل صف (كل فسح وصل في الفترة) */
 function excelRows(report, statusLabels, formatRiyadh) {
   const headers = ['الفسح', 'الفرع', 'رقم العميل', 'اسم العميل', 'الحالة الحالية', 'وصل', 'بدأ التجهيز', 'تم التجهيز', 'سُلّم للموصل',
-    'الموظف', 'الموصل', 'الأصناف', 'القطع', 'انتظر قبل التجهيز (دقيقة)', 'مدة التجهيز (دقيقة)', 'من الوصول للتسليم (دقيقة)', 'نقص مفتوح'];
+    'الموظف', 'المشيك', 'نوع التوصيل', 'الموصل', 'الأصناف', 'القطع', 'انتظر قبل التجهيز (دقيقة)', 'مدة التجهيز (دقيقة)', 'من الوصول للتسليم (دقيقة)', 'نقص مفتوح'];
   const rows = report.documents.filter(d => inRange(d.received_at, report.period)).map(d => [
     d.title, d.branch || '', d.customer_number || '', d.customer_name || '', statusLabels[d.status] || d.status,
     formatRiyadh(d.received_at), formatRiyadh(d.prep_started_at), formatRiyadh(d.prepared_at), formatRiyadh(d.handed_over_at),
-    d.worker_name || '', d.courier_name || '', d.items_count || '', d.items_qty || '', fmtMin(d.waitMinutes), fmtMin(d.prepMinutes), fmtMin(d.totalMinutes), d.has_open_shortage ? 'نعم' : ''
+    d.worker_name || '', d.checker_name || '', d.delivery_type === 'driver' ? 'سواق' : d.delivery_type === 'outgoing' ? 'مخرج' : '', d.courier_name || '', d.items_count || '', d.items_qty || '', fmtMin(d.waitMinutes), fmtMin(d.prepMinutes), fmtMin(d.totalMinutes), d.has_open_shortage ? 'نعم' : ''
   ]);
-  return { headers, rows, widths: [14, 10, 12, 26, 14, 17, 17, 17, 17, 14, 14, 9, 9, 14, 14, 16, 10] };
+  return { headers, rows, widths: [14, 10, 12, 26, 14, 17, 17, 17, 17, 14, 14, 12, 14, 9, 9, 14, 14, 16, 10] };
 }
 
 /** ورقة Excel الثانية: إنتاجية كل موظف في الفترة */
 function workerRows(report) {
-  const headers = ['الموظف', 'الفرع', 'فسوحات جهّزها', 'الأصناف', 'القطع', 'متوسط الأصناف للفسح', 'متوسط مدة التجهيز (دقيقة)', 'يجهّز الحين', 'نواقص على فسوحاته', 'حصته من الأصناف %', 'الفسوحات'];
+  const headers = ['الموظف', 'الفرع', 'فسوحات جهّزها', 'الأصناف', 'القطع', 'متوسط الأصناف للفسح', 'متوسط مدة التجهيز (دقيقة)', 'شيّك على', 'يجهّز الحين', 'نواقص على فسوحاته', 'حصته من الأصناف %', 'الفسوحات'];
   const rows = report.workers.map(w => [
-    w.name, w.branch || '', w.count, w.items, w.qty, w.avgItems == null ? '' : w.avgItems, fmtMin(w.avgPrep), w.inProgress, w.shortages, w.share,
+    w.name, w.branch || '', w.count, w.items, w.qty, w.avgItems == null ? '' : w.avgItems, fmtMin(w.avgPrep), w.checked, w.inProgress, w.shortages, w.share,
     w.docs.map(d => d.title).join('، ')
   ]);
-  return { headers, rows, widths: [16, 12, 13, 10, 10, 16, 18, 11, 16, 16, 60] };
+  return { headers, rows, widths: [16, 12, 13, 10, 10, 16, 18, 10, 11, 16, 16, 60] };
 }
 
 module.exports = { PERIODS, ReportError, resolvePeriod, buildReport, excelRows, workerRows, riyadhDayOf };

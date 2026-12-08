@@ -145,7 +145,7 @@
       <table class="rep-table rep-people">
         <thead><tr>
           <th>الموظف</th><th class="num">فسوحات</th><th class="num">أصناف</th><th class="num">قطع</th>
-          <th class="num">أصناف للفسح</th><th class="num">متوسط وقته</th><th class="num">يجهّز الحين</th><th class="num">نواقص</th><th>حصته من الشغل</th>
+          <th class="num">أصناف للفسح</th><th class="num">متوسط وقته</th><th class="num">شيّك على</th><th class="num">يجهّز الحين</th><th class="num">نواقص</th><th>حصته من الشغل</th>
         </tr></thead>
         <tbody>
           <% r.workers.forEach(function (w) { %><tr>
@@ -155,6 +155,7 @@
             <td class="num"><%= w.qty || '—' %></td>
             <td class="num"><%= w.avgItems == null ? '—' : w.avgItems %></td>
             <td class="num"><%= mins(w.avgPrep) %></td>
+            <td class="num"><%= w.checked || '—' %></td>
             <td class="num"><%= w.inProgress || '—' %></td>
             <td class="num <%= w.shortages ? 'text-danger' : '' %>"><%= w.shortages || '—' %></td>
             <td><span class="share"><span class="share-bar"><span class="share-fill sw-<%= Math.max(0, Math.min(20, Math.round(w.share / 5))) %>"></span></span><span class="share-num"><%= w.share %>٪</span></span></td>
@@ -162,7 +163,7 @@
         </tbody>
       </table>
     </div>
-    <p class="card-sub">الأصناف والقطع من جدول الأصناف في كل فسح جهّزه الموظف وخلّصه في هذي الفترة. "يجهّز الحين" = الفسوحات اللي بيده الحين.</p>
+    <p class="card-sub">الأصناف والقطع من جدول الأصناف في كل فسح جهّزه الموظف وخلّصه في هذي الفترة. "شيّك على" = الطلبات اللي كان هو المشيك عليها. "يجهّز الحين" = الفسوحات اللي بيده الحين.</p>
     <% if (r.workers.some(function (w) { return w.docs.length; })) { %>
     <details class="report-table-toggle">
       <summary class="summary-link"><%- icon('eye') %> الفسوحات اللي اشتغلها كل موظف</summary>
@@ -191,13 +192,15 @@
 
 <div class="rep-grid">
   <section class="card">
-    <div class="card-title"><span class="card-icon tone-handed"><%- icon('truck') %></span><h2>الموصلون (مين استلم)</h2></div>
+    <div class="card-title"><span class="card-icon tone-handed"><%- icon('truck') %></span><h2>التوصيل (مين استلم)</h2></div>
     <% if (!r.couriers.length) { %><p class="card-sub card-sub-end">ما فيه فسوحات سُلّمت للموصل في هذي الفترة.</p><% } else { %>
       <table class="rep-table">
-        <thead><tr><th>الموصل</th><th class="num">استلم</th></tr></thead>
+        <thead><tr><th>الاسم</th><th class="num">مخرج</th><th class="num">سواق</th><th class="num">المجموع</th></tr></thead>
         <tbody>
           <% r.couriers.forEach(function (c) { %><tr>
             <td><strong><%= c.name %></strong><% if (!r.branch && c.branch) { %><span class="rep-cell-sub">فرع <%= c.branch %></span><% } %></td>
+            <td class="num"><%= c.outgoing || '—' %></td>
+            <td class="num"><%= c.driver || '—' %></td>
             <td class="num"><span class="rep-count"><%= c.count %></span></td>
           </tr><% }) %>
         </tbody>

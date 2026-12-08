@@ -121,7 +121,7 @@ function documentsRouter({ config, db }) {
       const id = parseId(req.params.id);
       const any = id ? await docs.getDocument(db, id) : null;
       if (any && any.status === 'handed_to_courier' && docs.inUserBranch(req.user, any)) {
-        return res.render('error', { title: 'انسلّم للموصل', message: `${any.title} انسلّم للموصل ${formatWhen(any.handed_over_at)}${any.courier_name ? ` (الموصل: ${any.courier_name})` : ''}. بعد التسليم يكون عند الإدارة.` });
+        return res.render('error', { title: 'انسلّم للموصل', message: `${any.title} انسلّم للموصل ${formatWhen(any.handed_over_at)}${any.courier_name ? ` (${any.delivery_type === 'driver' ? 'السواق' : any.delivery_type === 'outgoing' ? 'المخرج' : 'الموصل'}: ${any.courier_name})` : ''}. بعد التسليم يكون عند الإدارة.` });
       }
       return next();
     }
@@ -131,7 +131,7 @@ function documentsRouter({ config, db }) {
       attachments.listForDocument(db, doc.id),
       workflow.listShortages(db, doc.id),
       // أسماء فرع المستند فقط (والأسماء العامة لكل الفروع)
-      doc.status === 'received' ? people.listWorkers(db, { activeOnly: true, branch: doc.branch }) : [],
+      doc.status === 'received' || doc.status === 'preparing' ? people.listWorkers(db, { activeOnly: true, branch: doc.branch }) : [],
       doc.status === 'prepared' ? people.listCouriers(db, { activeOnly: true, branch: doc.branch }) : [],
       // رسائل العميل لهذا الفسح (للإدارة)
       req.user.role === 'admin' ? notifications.listForDocument(db, doc.id) : []
@@ -166,8 +166,10 @@ function documentsRouter({ config, db }) {
   router.post('/:id/advance', action(async (req, doc) => {
     // اسم جديد مكتوب يتقدم على الاسم المختار من القائمة
     const workerName = String(req.body.worker_name_new || '').trim() || String(req.body.worker_name || '').trim();
-    const result = await workflow.advance(db, { docId: doc.id, expectedStatus: String(req.body.expected_status || ''), user: req.user, workerName });
-    return result.worker ? `بدأ التجهيز — يجهّزه ${result.worker.name}.` : null;
+    const checkerName = String(req.body.checker_name_new || '').trim() || String(req.body.checker_name || '').trim();
+    const result = await workflow.advance(db, { docId: doc.id, expectedStatus: String(req.body.expected_status || ''), user: req.user, workerName, checkerName });
+    if (!result.worker) return null;
+    return result.to === 'preparing' ? `بدأ التجهيز — يجهّزه ${result.worker.name}.` : `تم التجهيز — شيّك عليه ${result.worker.name}.`;
   }));
 
   // الإدارة تصحح رقم العميل (فسح بياناته ناقصة أو رقم عميله غلط)

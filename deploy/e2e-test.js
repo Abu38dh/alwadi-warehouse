@@ -264,18 +264,18 @@ const RECEIPT = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.all
       record('F6', 'رسائل العميل', 'رسالة "قيد التجهيز" وصلت قروب العميل', !!prepMsg, prepMsg ? 'انرسلت' : JSON.stringify(messagesOf(await admin.html(`/documents/${docMain}`))));
 
       // الحالة تنقرأ من صفحة الإدارة (نموذج التصحيح فيه الحالة الحالية دائماً؛ صفحة المسؤول ما فيها لما يكون جاهز)
-      const adv2 = await jeddah.post(`/documents/${docMain}/advance`, { expected_status: 'preparing' }, `/documents/${docMain}`);
+      const adv2 = await jeddah.post(`/documents/${docMain}/advance`, { expected_status: 'preparing', checker_name_new: 'موظف تجربة' }, `/documents/${docMain}`);
       const st2 = statusOf(await admin.html(`/documents/${docMain}`));
       record('F7', 'الحالات', 'تم التجهيز', st2 === 'prepared', `${st2} — ${adv2.flash ? adv2.flash.text : ''}`);
 
       const noReceipt = new FormData();
-      noReceipt.append('doc_ids', String(docMain)); noReceipt.append('courier_name', 'موصل تجربة');
+      noReceipt.append('doc_ids', String(docMain)); noReceipt.append('delivery_type', 'outgoing'); noReceipt.append('courier_name', 'موصل تجربة');
       const hr0 = await jeddah.postMultipart('/handover', noReceipt, `/documents/${docMain}`);
       const st2b = statusOf(await admin.html(`/documents/${docMain}`));
-      record('F8', 'التسليم', 'التسليم بدون صورة السند مرفوض', st2b === 'prepared', `${st2b} — ${hr0.flash ? hr0.flash.text : ''}`);
+      record('F8', 'التسليم', 'المخرج بدون صورة السند مرفوض', st2b === 'prepared', `${st2b} — ${hr0.flash ? hr0.flash.text : ''}`);
 
       const fd = new FormData();
-      fd.append('doc_ids', String(docMain)); fd.append('courier_name', 'موصل تجربة');
+      fd.append('doc_ids', String(docMain)); fd.append('delivery_type', 'outgoing'); fd.append('courier_name', 'موصل تجربة');
       fd.append('receipt', new Blob([RECEIPT], { type: 'image/jpeg' }), 'receipt.jpg');
       const hr = await jeddah.postMultipart('/handover', fd, `/documents/${docMain}`);
       const adminDoc = await admin.html(`/documents/${docMain}`);
@@ -290,7 +290,7 @@ const RECEIPT = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.all
       const st3 = statusOf(await admin.html(`/documents/${docMain}`));
       record('F12', 'التصحيح', 'الإدارة ترجّع الحالة خطوة مع سبب', st3 === 'prepared', `${st3} — ${cor.flash ? cor.flash.text : ''}`);
       const fd2 = new FormData();
-      fd2.append('doc_ids', String(docMain)); fd2.append('courier_name', 'موصل تجربة');
+      fd2.append('doc_ids', String(docMain)); fd2.append('delivery_type', 'outgoing'); fd2.append('courier_name', 'موصل تجربة');
       fd2.append('receipt', new Blob([RECEIPT], { type: 'image/jpeg' }), 'receipt.jpg');
       await admin.postMultipart('/handover', fd2, `/documents/${docMain}`);
       await sleep(25000);
