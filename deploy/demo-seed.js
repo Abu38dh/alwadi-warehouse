@@ -6,7 +6,7 @@
  *  - حسابات عرض (demo.*)، موظفين وموصلين، ثم تحريك الفسوحات بحسابات الفروع: تجهيز، جاهز، تسليم بسند
  *  - أرقام العملاء مو لعملاء حقيقيين (تتأكد من قائمة العملاء)، ما عدا 1001 = قروب التجربة
  *
- * التشغيل:  set E2E_ADMIN_USER=admin & set E2E_ADMIN_PASS=...  ثم  .tools\node24\node.exe deploy\demo-seed.js
+ * التشغيل:  set E2E_ADMIN_USER=admin & set E2E_ADMIN_PASS=... & set DEMO_PASS=...  ثم  .tools\node24\node.exe deploy\demo-seed.js
  */
 'use strict';
 const fs = require('fs');
@@ -18,15 +18,16 @@ const ROOT = path.join(__dirname, '..');
 const SITE = process.env.E2E_SITE || 'https://alwadi-warehouse.vercel.app';
 const ADMIN_USER = process.env.E2E_ADMIN_USER;
 const ADMIN_PASS = process.env.E2E_ADMIN_PASS;
-const DEMO_PASS = process.env.DEMO_PASS || 'Wadi-Demo-2026';
+const DEMO_PASS = process.env.DEMO_PASS; // كلمة مرور حسابات العرض: تنعطى وقت التشغيل (ما تنحفظ في الملف)
 const MAIN_ENV = path.join(process.env.LOCALAPPDATA || '', 'AlwadyWhatsApp', 'main.env');
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const puppeteer = require(path.join(ROOT, 'inovces', 'node_modules', 'puppeteer-core'));
 const { DEMO_FILE_PREFIX, DEMO_WORKERS, DEMO_COURIERS } = require(path.join(ROOT, 'warehouse-site-vercel', 'src', 'services', 'demo'));
 // رسائل العميل في العرض: بس لعميل قروب التجربة (الباقين ما لهم قروبات، فرسائلهم بتطلع "ما انرسلت")
 const MESSAGE_CUSTOMER = '1001';
-let restoreMessages = null; // لو صار خطأ وسط الرفع: إعدادات الرسائل ترجع مثل ما كانت
-if (!ADMIN_USER || !ADMIN_PASS) { console.error('E2E_ADMIN_USER / E2E_ADMIN_PASS مطلوبة'); process.exit(2); }
+let restoreMessages = null;
+let restoreTestPhone = null; // رقم التجربة لازم يرجع مثل ما كان مهما صار (وإلا الفواتير الحقيقية تروح له) // لو صار خطأ وسط الرفع: إعدادات الرسائل ترجع مثل ما كانت
+if (!ADMIN_USER || !ADMIN_PASS || !DEMO_PASS) { console.error('E2E_ADMIN_USER / E2E_ADMIN_PASS / DEMO_PASS مطلوبة'); process.exit(2); }
 
 // ---------------------------------------------------------------- البيانات
 const BRANCHES = {
@@ -108,15 +109,31 @@ const decode = (s) => String(s).replace(/&#34;|&quot;/g, '"').replace(/&#39;/g, 
 const EVENTS = ['received', 'preparing', 'prepared', 'handed_to_courier'];
 async function readMsgConfig(admin) {
   const h = await admin.html('/admin/whatsapp/messages');
-  const max = /name="max_age_minutes"[^>]*value="(d+)"/.exec(h);
+  const max = /name="max_age_minutes"[^>]*value="([0-9]+)"/.exec(h);
   const cfg = { max_age_minutes: max ? max[1] : '60' };
   for (const ev of EVENTS) {
     const en = new RegExp(`name="enabled_${ev}" value="1"( checked)?`).exec(h);
-    const tx = new RegExp(`name="text_${ev}"[^>]*>([\s\S]*?)</textarea>`).exec(h);
+    const tx = new RegExp(`name="text_${ev}"[^>]*>([^<]*)</textarea>`).exec(h);
     if (!tx) throw new Error('ما قدرت أقرأ نص رسالة ' + ev);
     cfg[ev] = { enabled: !!(en && en[1]), text: decode(tx[1]) };
   }
   return cfg;
+}
+async function readSettingsForm(admin) {
+  const h = await admin.html('/admin/whatsapp/settings');
+  const field = (name) => { const m = new RegExp(`name="${name}" value="([^"]*)"`).exec(h); return m ? decode(m[1]) : ''; };
+  const form = { wh_number: field('wh_number'), delay_seconds: field('delay_seconds') || '5', test_phone: field('test_phone') };
+  for (const m of h.matchAll(/name="(send_[a-z_]+)" value="1"( checked)?/g)) if (m[2]) form[m[1]] = '1';
+  for (const m of h.matchAll(/name="(wh_branch_[^"]+)" value="([^"]*)"/g)) form[m[1]] = decode(m[2]);
+  return form;
+}
+/** ننتظر لين البرنامج نفسه (على هذا الجهاز) يطبّق رقم التجربة الجديد */
+async function waitEngineTestPhone(expected) {
+  for (let i = 0; i < 30; i++) {
+    try { const j = await (await fetch('http://127.0.0.1:4100/api/settings')).json(); if (String(j.testPhone || '') === String(expected || '')) return true; } catch (_) {}
+    await sleep(3000);
+  }
+  throw new Error(`البرنامج ما طبّق رقم التجربة (${expected || 'فاضي'}) خلال 90 ثانية`);
 }
 function writeMsgConfig(admin, cfg, allOff = false) {
   const f = { max_age_minutes: cfg.max_age_minutes };
@@ -277,9 +294,23 @@ function receiptHtml(c, order, courier) {
   }
 
   try {
-    // فسوحات العملاء اللي ما لهم قروبات: بدون رسائل (الرسائل موقفة)
-    for (const c of created.filter(x => x.cust !== MESSAGE_CUSTOMER)) await move(c);
+    // فسوحات العملاء اللي ما لهم قروبات: الرسائل موقفة، بس سند التسليم يروح للعميل دائماً (بالتصميم).
+    // عشان ما يطلع "ما انرسلت": رقم التجربة = رقم البرنامج نفسه وقت تحريكها، فالسندات توصل له هو بس.
+    const settingsForm = await readSettingsForm(admin);
+    const live = JSON.parse(await admin.html('/admin/whatsapp/live.json'));
+    if (!live.phone) throw new Error('ما عرفت رقم البرنامج');
+    restoreTestPhone = async () => {
+      const r = await admin.post('/admin/whatsapp/settings', settingsForm, '/admin/whatsapp/settings');
+      await waitEngineTestPhone(settingsForm.test_phone);
+      return r;
+    };
+    console.log('رقم التجربة مؤقتاً:', (await admin.post('/admin/whatsapp/settings', { ...settingsForm, test_phone: live.phone }, '/admin/whatsapp/settings')).text);
+    await waitEngineTestPhone(live.phone);
+    const others = created.filter(x => x.cust !== MESSAGE_CUSTOMER);
+    for (const c of others) await move(c);
+    for (const c of others.filter(x => x.plan === 'handed')) console.log(`   سند #${c.id}: ${await waitSent(c.id, /شحن|سُلّم/)}`);
   } finally {
+    if (restoreTestPhone) { const r = await restoreTestPhone(); console.log('رقم التجربة رجع مثل ما كان:', r.text); restoreTestPhone = null; }
     const r = await writeMsgConfig(admin, msgConfig);
     console.log('رسائل العملاء رجعت لإعداداتها:', r.text);
     restoreMessages = null;
@@ -292,6 +323,9 @@ function receiptHtml(c, order, courier) {
   console.log(`\nتم: ${created.length} فسح عرض. كلمة مرور حسابات العرض: ${DEMO_PASS}`);
 })().catch(async (e) => {
   console.error('فشل:', e.message);
+  if (restoreTestPhone) {
+    try { await restoreTestPhone(); console.log('رجّعت رقم التجربة مثل ما كان'); } catch (_) { console.error('!! رجّع رقم التجربة يدوياً من إعدادات واتساب — وإلا الفواتير الحقيقية تروح له'); }
+  }
   if (restoreMessages) {
     try { console.log('رجّعت إعدادات رسائل العملاء:', (await restoreMessages()).text); } catch (_) { console.error('!! رجّع إعدادات رسائل العملاء يدوياً من صفحة الرسائل'); }
   }
