@@ -213,6 +213,34 @@ test('أصناف الفسح وكمياتها: عدد الأصناف ومجموع
   assert.equal(typeof buildClearanceMeta, 'function');
 });
 
+test('تاريخ الفسح ورقمه: التاريخ جنب "التاريخ" بشكليه، ورقم الفسح = رقم أمر الشراء، وبدون تخمين', async () => {
+  const { extractClearanceDate, extractClearanceData, buildClearanceMeta } = require('./index');
+  const read = async (name) => parsePdf(fs.readFileSync(path.join(__dirname, 'samples', name)));
+  // فسوحات حقيقية: "22/11/2026التاریخ :" (ی فارسية) و "18:15:43   2026/11/23التاریخ :" (مع وقت الطباعة)
+  assert.equal(extractClearanceDate((await read('clearance_list_items_15.pdf')).text), '2026-11-22');
+  assert.equal(extractClearanceDate((await read('clearance_list_form_0004.pdf')).text), '2026-11-22');
+  assert.equal(extractClearanceDate((await read('clearance_list_1054.pdf')).text), '2026-11-23');
+  // "تاريخ التوريد" والتاريخ الملصوق برقم فاتورة (2026/11/17/101698): ما ينأخذ
+  assert.equal(extractClearanceDate((await read('report_clearance_3339.pdf')).text), null);
+  assert.equal(extractClearanceDate('تاريخ التوريد : 20/11/2026'), null);
+  // تاريخين مختلفين = ما نعرف، والهجري ما ينقبل
+  assert.equal(extractClearanceDate('التاريخ : 20/11/2026\nالتاريخ : 21/11/2026'), null);
+  assert.equal(extractClearanceDate('التاريخ : 05/06/1448'), null);
+  assert.equal(extractClearanceDate('التاريخ : ٢٢/١١/٢٠٢٦'), '2026-11-22', 'أرقام عربية');
+
+  // يوصل للموقع: رقم الفسح = رقم أمر الشراء، والتاريخ
+  const d = await read('clearance_list_1054.pdf');
+  const meta = buildClearanceMeta('C:/x/Print_1.pdf', extractClearanceData(d.text, d.layoutItems));
+  assert.equal(meta.doc_no, '1911990');
+  assert.equal(meta.sales_order_no, '1911990');
+  assert.equal(meta.doc_date, '2026-11-23');
+  assert.deepEqual(meta.meta_problems, []);
+  // بدون رقم أمر شراء: الفسح يوصل بعلامة "بيانات ناقصة" (رقم المستند غير مقروء)
+  const noOrder = buildClearanceMeta('C:/x/Print_2.pdf', { success: true, customerNumber: '1001' });
+  assert.equal(noOrder.doc_no, null);
+  assert.ok(noOrder.meta_problems.includes('doc_no_missing'));
+});
+
 test('قائمة الفسوحات (نسخة من فسح حقيقي للعميل 1054): العميل ورقم أمر الشراء والأصناف، بدون ما ياخذ أرقام الوصف أو التسلسل أو الهاتف', async () => {
   const { extractClearanceData, detectDocumentType: detect } = require('./index');
   const d = await parsePdf(fs.readFileSync(path.join(__dirname, 'samples', 'clearance_list_1054.pdf')));

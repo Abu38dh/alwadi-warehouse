@@ -728,7 +728,30 @@ function extractClearanceItems(layoutItems) {
   return { count, qty: Math.round(qty * 100) / 100 };
 }
 
-/** كل اللي نحتاجه من الفسح: رقم العميل (بالقواعد العادية، ثم "العميل :") ورقم الطلب */
+/**
+ * تاريخ الفسح: التاريخ المكتوب جنب كلمة "التاريخ" (مو "تاريخ التوريد" ولا غيره).
+ * قائمة الفسوحات تكتبه "22/11/2026" أو "2026/11/23" (ومعه وقت الطباعة). الهجري ما ينقبل (يطلع فاضي).
+ * لا تخمين: تاريخين مختلفين، أو تاريخ ملصوق بأرقام ثانية (مثل رقم فاتورة 2026/11/17/101698) => null.
+ * @returns {string|null} yyyy-mm-dd
+ */
+function extractClearanceDate(rawText) {
+  const text = normalizeArabicText(String(rawText || '')).replace(BIDI_MARKS, '').replace(/ی/g, 'ي');
+  const LABEL = /(?<![؀-ۿ])التاريخ(?![؀-ۿ])|(?<![؀-ۿ])خيراتلا(?![؀-ۿ])/;
+  const OTHER = /التوريد|ديروتلا|الاستحقاق|قاقحتسالا/;
+  const found = new Set();
+  for (const line of text.split('\n')) {
+    if (!LABEL.test(line) || OTHER.test(line)) continue;
+    for (const m of line.matchAll(/(?<![\d/])(\d{1,4})\/(\d{1,2})\/(\d{1,4})(?![\d/])/g)) {
+      let y; let mo; let d;
+      if (m[1].length === 4) { y = +m[1]; mo = +m[2]; d = +m[3]; } else if (m[3].length === 4) { y = +m[3]; mo = +m[2]; d = +m[1]; } else continue;
+      if (y < 2000 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31) continue;
+      found.add(`${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+    }
+  }
+  return found.size === 1 ? [...found][0] : null;
+}
+
+/** كل اللي نحتاجه من الفسح: رقم العميل (بالقواعد العادية، ثم "العميل :")، ورقم الطلب، والأصناف، والتاريخ */
 function extractClearanceData(rawText, layoutItems = null) {
   let extraction = extractCustomerNumber(rawText, layoutItems);
   const conflict = !extraction.success && (extraction.uniqueNumbers || []).length > 1;
@@ -736,7 +759,7 @@ function extractClearanceData(rawText, layoutItems = null) {
     const c = extractClearanceCustomerNumber(rawText, layoutItems);
     if (c) extraction = { success: true, customerNumber: c, pattern: 'العميل في قائمة الفسوحات' };
   }
-  return { ...extraction, salesOrderNo: extractSalesOrderNumber(rawText, layoutItems), items: extractClearanceItems(layoutItems) };
+  return { ...extraction, salesOrderNo: extractSalesOrderNumber(rawText, layoutItems), items: extractClearanceItems(layoutItems), date: extractClearanceDate(rawText) };
 }
 
 function extractCustomerNumber(rawText, layoutItems = null) {
@@ -1953,17 +1976,21 @@ function buildClearanceMeta(filePath, extraction) {
   if (extraction && extraction.success) customerNumber = extraction.customerNumber;
   else if (extraction && extraction.uniqueNumbers && extraction.uniqueNumbers.length > 1) problems.push('customer_number_conflict');
   else problems.push('customer_number_missing');
+  const salesOrderNo = (extraction && extraction.salesOrderNo) || null;
+  // رقم الفسح في الموقع = رقم أمر الشراء (لكل طلب فسح واحد): العنوان يصير "فسح 1911650"،
+  // ولو انطبع نفس الطلب مرة ثانية بتعديل، يصير نسخة جديدة لنفس الفسح بدل فسح مكرر
+  if (!salesOrderNo) problems.push('doc_no_missing');
   const fileName = path.basename(filePath);
   return {
     doc_type: 'clearance',
-    doc_no: null,
-    sales_order_no: (extraction && extraction.salesOrderNo) || null,
+    doc_no: salesOrderNo,
+    sales_order_no: salesOrderNo,
     // عدد الأصناف ومجموع الكميات (لتقرير الموظفين: كم صنف وكم قطعة جهّز)
     items_count: extraction && extraction.items ? extraction.items.count : null,
     items_qty: extraction && extraction.items ? extraction.items.qty : null,
     customer_number: customerNumber || null,
     customer_name: customerNameFor(customerNumber) || null,
-    doc_date: null,
+    doc_date: (extraction && extraction.date) || null,
     sent_at: new Date().toISOString(),
     source_device: sourceDeviceOf(fileName),
     branch: branchOf(fileName),
@@ -4421,6 +4448,7 @@ module.exports = {
   extractClearanceCustomerNumber,
   extractClearanceData,
   extractClearanceItems,
+  extractClearanceDate,
   customerFileName,
   extractCustomerNumbersByLayout,
   buildVisualLines,

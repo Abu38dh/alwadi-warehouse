@@ -181,7 +181,7 @@
     <section class="card">
       <div class="card-title"><span class="card-icon"><%- icon('file') %></span><h2>بيانات الفسح</h2></div>
       <dl class="facts">
-        <% if (doc.doc_no) { %><div><dt>رقم الفسح</dt><dd><%= doc.doc_no %></dd></div><% } %>
+        <% if (doc.doc_no && doc.doc_no !== doc.sales_order_no) { %><div><dt>رقم الفسح</dt><dd><%= doc.doc_no %></dd></div><% } %>
         <% if (doc.sales_order_no) { %><div><dt>رقم أمر الشراء</dt><dd dir="ltr"><%= doc.sales_order_no %></dd></div><% } %>
         <% if (doc.items_count) { %><div><dt>الأصناف</dt><dd><%= doc.items_count %> صنف<% if (doc.items_qty) { %> · <%= doc.items_qty %> قطعة<% } %></dd></div><% } %>
         <% if (doc.doc_date) { %><div><dt>تاريخ الفسح</dt><dd><%= doc.doc_date %></dd></div><% } %>

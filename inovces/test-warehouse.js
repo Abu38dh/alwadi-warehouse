@@ -390,7 +390,7 @@ test('الفسح يذهب لقروب المستودع + مجلد انتظار ا
   assert.equal(queued[0].doc_type, 'clearance');
   assert.equal(queued[0].customer_number, '1001');
   assert.equal(queued[0].customer_name, 'مؤسسة النخبة');
-  assert.deepEqual(queued[0].meta_problems, []);
+  assert.deepEqual(queued[0].meta_problems, ['doc_no_missing'], 'العيّنة المصطنعة ما فيها رقم أمر شراء');
   assert.ok(fs.existsSync(path.join(process.env.WAREHOUSE_OUTBOX_DIR, `${expectedSha}.pdf`)), 'نسخة الموقع أُخذت قبل حذف الملف');
   assert.equal(fs.existsSync(file), false, 'الملف الأصلي حُذف بعد تأكيد واتساب');
   assert.equal(app._test.processedRegistry[path.basename(file)].status, 'sent');
@@ -440,7 +440,7 @@ test('فسح بدون رقم عميل مقروء: يذهب للمستودع بع
   assert.match(sent[0].caption, /رقم العميل غير واضح/);
   const queued = appOutbox();
   assert.equal(queued[0].customer_number, null);
-  assert.deepEqual(queued[0].meta_problems, ['customer_number_missing']);
+  assert.deepEqual(queued[0].meta_problems, ['customer_number_missing', 'doc_no_missing']);
   assert.equal(fs.existsSync(path.join(process.env.INVOICES_DIR, 'Review', 'فسوحات', path.basename(file))), false);
 });
 
