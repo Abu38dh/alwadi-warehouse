@@ -696,10 +696,7 @@ details + details { margin-top: 2px; }
 .viewer-status { text-align: center; color: var(--muted); padding: 28px 16px; font-weight: 600; }
 .viewer-status.viewer-error { color: var(--danger); background: var(--danger-bg); border-radius: var(--radius-sm); }
 .viewer-pages { overflow-x: auto; -webkit-overflow-scrolling: touch; direction: ltr; }
-.viewer-page { display: block; width: 100%; height: auto; background: #fff; border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); margin-bottom: 14px; }
-.viewer-pages[data-zoom="1.5"] .viewer-page { width: 150%; }
-.viewer-pages[data-zoom="2"] .viewer-page { width: 200%; }
-.viewer-pages[data-zoom="3"] .viewer-page { width: 300%; }
+.viewer-page { display: block; box-sizing: content-box; max-width: none; background: #fff; border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); margin-bottom: 14px; }
 
 @media (min-width: 700px) {
   h1 { font-size: 1.7rem; }

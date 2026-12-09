@@ -81,7 +81,8 @@ async function renderPages(container, doc) {
   const { pdf, stamp } = doc;
   const zoom = ZOOMS[zoomIndex];
   const dpr = window.devicePixelRatio || 1;
-  const cssWidth = Math.max(280, container.clientWidth) * zoom;
+  // -2 = إطار الصفحة (1px كل جهة): عرض الرسم نفسه = بكسل الشاشة بالضبط
+  const cssWidth = Math.floor((Math.max(280, container.clientWidth) - 2) * zoom);
   const canvases = [];
   for (let n = 1; n <= pdf.numPages; n++) {
     if (!container.dataset.rendered) setStatus(container, pdf.numPages > 1 ? `جاري عرض الصفحة ${n} من ${pdf.numPages}...` : 'جاري عرض الملف...');
