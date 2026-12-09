@@ -32,9 +32,12 @@ if (process.env.DEMO_PREVIEW) {
   setImmediate(async () => {
     const chrome = await puppeteer.launch({ executablePath: CHROME, headless: true });
     const page = await chrome.newPage();
-    const c = CLEARANCES[0];
+    // DEMO_PREVIEW_ORDER / DEMO_PREVIEW_NAME: ورقة فسح بأمر شراء واسم عميل محددين (للطباعة اليدوية على طابعة البرنامج)
+    const c = { ...CLEARANCES[0], name: process.env.DEMO_PREVIEW_NAME || CLEARANCES[0].name };
     const items = PARTS.slice(0, 5).map((p, i) => [...p, i + 1]);
-    await page.setContent(clearanceHtml(c, 1912101, '2026/12/08 10:41:07', items, SELLERS[0], '0559298411', { contact: 'سلطان', district: 'حي النزهة', serial: '159852', phone2: '0126594011', note: 'النخبة لقطع الغيار' }), { waitUntil: 'load' });
+    const t = new Date(); const p2 = (n) => String(n).padStart(2, '0');
+    const when = `${t.getFullYear()}/${p2(t.getMonth() + 1)}/${p2(t.getDate())} ${p2(t.getHours())}:${p2(t.getMinutes())}:${p2(t.getSeconds())}`;
+    await page.setContent(clearanceHtml(c, Number(process.env.DEMO_PREVIEW_ORDER) || 1912101, when, items, SELLERS[0], '0559298411', { contact: 'سلطان', district: 'حي النزهة', serial: '159852', phone2: '0126594011', note: c.name.replace(/^(مؤسسة|شركة|ورشة|مركز)\s+/, '') }), { waitUntil: 'load' });
     fs.writeFileSync(process.env.DEMO_PREVIEW, Buffer.from(await page.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true })));
     await chrome.close();
     console.log('preview:', process.env.DEMO_PREVIEW);
