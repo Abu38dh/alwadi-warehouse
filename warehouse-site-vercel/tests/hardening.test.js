@@ -251,3 +251,28 @@ test('الكتابة على الورقة: تلقى خانات "التجهيز/ا
   const plain = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(path.join(samples, 'sample_clearance.pdf'))), verbosity: 0 }).promise;
   assert.equal(S._findLabels(S._textRows((await (await plain.getPage(1)).getTextContent()).items)), null, 'ورقة بدون خانات: سطر أسفل الصفحة');
 });
+
+test('المالك يحذف فسح تجربة برقمه (مع سجله)، وغيره ما يقدر، والحذف ينكتب في سجل العمليات', async () => {
+  const site = await startSite({ superadminUsername: 'owner' });
+  try {
+    const admin = await setupAdmin(site);
+    const key = await newKey(admin);
+    const a = fakePdf('test-print');
+    const b = fakePdf('keep');
+    const idA = (await (await upload(site, key, a, clearanceMeta(a, { doc_no: '1912311', sales_order_no: '1912311' }))).json()).id;
+    const idB = (await (await upload(site, key, b, clearanceMeta(b, { doc_no: '1912999', sales_order_no: '1912999' }))).json()).id;
+    const hash = await auth.hashPassword(site.config, 'owner-secret-1');
+    site.db.prepare("INSERT INTO users (username, password_hash, full_name, role, active, created_at) VALUES ('owner', ?, 'المالك', 'admin', 1, ?)").run(hash, new Date().toISOString());
+    const owner = browser(site.base);
+    await owner.post('/login', { username: 'owner', password: 'owner-secret-1' });
+    assert.match(await owner.html('/admin/data'), /حذف فسح تجربة/);
+    assert.equal((await admin.post('/admin/data/documents/remove', { number: '1912311' }, '/admin/users')).status, 404, 'الإدارة ما تقدر');
+    const r = await owner.post('/admin/data/documents/remove', { number: '1912311' }, '/admin/data');
+    assert.equal(r.status, 302);
+    assert.deepEqual(site.db.prepare('SELECT id FROM documents').all().map(x => x.id), [idB], 'انحذف بس فسح 1912311');
+    assert.equal(site.db.prepare('SELECT COUNT(*) AS n FROM document_events WHERE document_id = ?').get(idA).n, 0);
+    assert.ok(site.db.prepare("SELECT 1 AS x FROM audit_log WHERE action = 'document_deleted' AND details LIKE '%1912311%'").get(), 'في سجل العمليات');
+    assert.throws(() => site.db.prepare('DELETE FROM document_events').run(), /append-only/, 'حماية السجل رجعت');
+    assert.match(await owner.html('/admin/data') + (await (await owner.post('/admin/data/documents/remove', { number: '55555' }, '/admin/data')).text()), /حذف فسح تجربة/);
+  } finally { await site.close(); }
+});

@@ -479,6 +479,18 @@ function adminRouter({ config, db, engine = null }) {
     res.redirect('/admin/data');
   });
 
+  // فسح تجربة انطبع من طابعة البرنامج (ما عليه علامة العرض): ينحذف برقمه، والحذف ينكتب في سجل العمليات
+  router.post('/data/documents/remove', requireSuper, async (req, res) => {
+    const r = await demo.removeDocumentsByNumber(db, req.body.number);
+    if (r.invalid) auth.flash(req, 'danger', 'اكتب رقم الفسح (رقم أمر الشراء) صح.', 'number');
+    else if (!r.count) auth.flash(req, 'warn', `ما لقيت فسح بالرقم ${String(req.body.number || '').trim()}.`, 'number');
+    else {
+      await audit(db, { userId: req.user.id, action: 'document_deleted', details: r.titles.join(', '), ip: req.ip });
+      auth.flash(req, 'success', `انحذف فسح ${r.titles.join('، ')}${r.count > 1 ? ` (${r.count})` : ''}.`);
+    }
+    res.redirect('/admin/data');
+  });
+
   // ---------- الربط مع البرنامج ----------
 
   const siteUrl = (req) => `${req.protocol}://${req.get('host')}`;

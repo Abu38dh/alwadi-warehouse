@@ -23,6 +23,17 @@
   <a class="btn btn-ghost" href="/admin/data/backup.json"><%- icon('download') %> تحميل النسخة</a>
 </section>
 
+<section class="card">
+  <h2><%- icon('alert') %> حذف فسح تجربة</h2>
+  <p class="muted">للفسح اللي انطبع تجربة من طابعة البرنامج. اكتب رقمه (رقم أمر الشراء) وينحذف مع ملفه وسجله ورسائله. الحذف ما يرجع.</p>
+  <form method="post" action="/admin/data/documents/remove" class="inline-add" data-once data-confirm="تحذف هذا الفسح نهائياً؟" data-confirm-danger>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <label for="del-number" class="sr-only">رقم الفسح</label>
+    <input class="input" id="del-number" name="number" type="text" inputmode="numeric" maxlength="40" required placeholder="رقم الفسح" dir="ltr">
+    <button type="submit" class="btn btn-danger">حذف</button>
+  </form>
+</section>
+
 <% if (demo && (demo.documents || demo.users || demo.workers || demo.couriers)) { %>
 <section class="card">
   <h2><%- icon('info') %> بيانات العرض</h2>

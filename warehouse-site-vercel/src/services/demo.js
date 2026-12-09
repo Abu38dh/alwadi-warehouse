@@ -38,24 +38,27 @@ async function demoCounts(db) {
   };
 }
 
+/** حذف فسوحات (مع ملفاتها وسجلها وسنداتها ورسائلها) داخل عملية قائمة */
+async function deleteDocuments(tx, docIds) {
+  if (!docIds.length) return;
+  const ids = inList(docIds);
+  const files = (await tx.prepare(`SELECT path FROM document_files WHERE document_id IN (${ids}) AND path != ''
+    UNION SELECT path FROM document_attachments WHERE document_id IN (${ids})`).all(...docIds, ...docIds)).map(r => r.path);
+  if (files.length) await tx.prepare(`DELETE FROM file_chunks WHERE key IN (${inList(files)})`).run(...files);
+  await tx.exec(EVENT_TRIGGERS_DROP);
+  await tx.prepare(`DELETE FROM wa_notifications WHERE document_id IN (${ids})`).run(...docIds);
+  await tx.prepare(`DELETE FROM document_attachments WHERE document_id IN (${ids})`).run(...docIds);
+  await tx.prepare(`DELETE FROM document_events WHERE document_id IN (${ids})`).run(...docIds);
+  await tx.prepare(`DELETE FROM document_files WHERE document_id IN (${ids})`).run(...docIds);
+  await tx.prepare(`DELETE FROM documents WHERE id IN (${ids})`).run(...docIds);
+  await tx.exec(EVENT_TRIGGERS_CREATE);
+}
+
 /** حذف بيانات العرض كلها في عملية واحدة. @returns الأعداد قبل الحذف */
 async function removeDemo(db) {
   const before = await demoCounts(db);
   await db.transaction(async (tx) => {
-    const docIds = (await tx.prepare(`SELECT id FROM documents WHERE ${DEMO_DOC_WHERE}`).all(...demoDocArgs())).map(r => r.id);
-    if (docIds.length) {
-      const ids = inList(docIds);
-      const files = (await tx.prepare(`SELECT path FROM document_files WHERE document_id IN (${ids}) AND path != ''
-        UNION SELECT path FROM document_attachments WHERE document_id IN (${ids})`).all(...docIds, ...docIds)).map(r => r.path);
-      if (files.length) await tx.prepare(`DELETE FROM file_chunks WHERE key IN (${inList(files)})`).run(...files);
-      await tx.exec(EVENT_TRIGGERS_DROP);
-      await tx.prepare(`DELETE FROM wa_notifications WHERE document_id IN (${ids})`).run(...docIds);
-      await tx.prepare(`DELETE FROM document_attachments WHERE document_id IN (${ids})`).run(...docIds);
-      await tx.prepare(`DELETE FROM document_events WHERE document_id IN (${ids})`).run(...docIds);
-      await tx.prepare(`DELETE FROM document_files WHERE document_id IN (${ids})`).run(...docIds);
-      await tx.prepare(`DELETE FROM documents WHERE id IN (${ids})`).run(...docIds);
-      await tx.exec(EVENT_TRIGGERS_CREATE);
-    }
+    await deleteDocuments(tx, (await tx.prepare(`SELECT id FROM documents WHERE ${DEMO_DOC_WHERE}`).all(...demoDocArgs())).map(r => r.id));
     // حسابات العرض: سجل العمليات يبقى (بدون اسم الحساب)، وجلساتها تنتهي
     const userIds = (await tx.prepare('SELECT id FROM users WHERE username LIKE ?').all(`${DEMO_USER_PREFIX}%`)).map(r => r.id);
     if (userIds.length) {
@@ -75,4 +78,20 @@ async function removeDemo(db) {
   return before;
 }
 
-module.exports = { DEMO_DEVICE, DEMO_FILE_PREFIX, DEMO_USER_PREFIX, DEMO_WORKERS, DEMO_COURIERS, demoCounts, removeDemo };
+/**
+ * حذف فسح تجربة برقمه (رقم أمر الشراء أو رقم الفسح) — لحساب المالك بس.
+ * للفسوحات اللي انطبعت للتجربة من طابعة البرنامج (ما عليها علامة العرض).
+ * @returns {{count: number, titles: string[]}}
+ */
+async function removeDocumentsByNumber(db, number) {
+  const n = String(number == null ? '' : number).trim().replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660));
+  if (!/^[A-Za-z0-9\/-]{3,40}$/.test(n)) return { count: 0, titles: [], invalid: true };
+  let rows = [];
+  await db.transaction(async (tx) => {
+    rows = await tx.prepare('SELECT id, doc_no, sales_order_no FROM documents WHERE sales_order_no = ? OR doc_no = ?').all(n, n);
+    await deleteDocuments(tx, rows.map(r => r.id));
+  });
+  return { count: rows.length, titles: rows.map(r => r.sales_order_no || r.doc_no || `#${r.id}`) };
+}
+
+module.exports = { removeDocumentsByNumber, DEMO_DEVICE, DEMO_FILE_PREFIX, DEMO_USER_PREFIX, DEMO_WORKERS, DEMO_COURIERS, demoCounts, removeDemo };
