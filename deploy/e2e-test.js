@@ -4,7 +4,8 @@
  * يرسل رسائل واتساب حقيقية — لقروبات التجربة فقط:
  *   قروب عميل فيه الرقم 1001 (الافتراضي "مبيعات عميل رقم 1001") و "مستودع تجربة 95550001"
  *   — لازم يكونون موجودين، ورقم البرنامج عضو فيهم، وما فيه قروب ثاني بنفس الرقم
- * ويسوي بيانات تجربة في الموقع (تتصفّر بعدها من صفحة "بيانات المنصة").
+ * ويسوي بيانات تجربة في الموقع، كلها عليها علامة العرض (ملفات DEMO-، حسابات demo.، وأسماء قائمة العرض)
+ * — تنحذف بعدين من صفحة "بيانات المنصة" ← "حذف بيانات العرض" (ما فيه تصفير للبيانات الحقيقية).
  *
  * التشغيل (من مجلد المشروع):
  *   set E2E_ADMIN_USER=admin
@@ -110,10 +111,10 @@ async function engineStatus() {
 /** نسخة من ملف العيّنة ببصمة جديدة (حتى ما يُعتبر مكرر) تنحط في مجلد المراقبة كأنها انطبعت الحين */
 function dropDocument(sample, name) {
   const buf = Buffer.concat([fs.readFileSync(path.join(SAMPLES, sample)), Buffer.from(`\n%${TAG}-${name}\n`)]);
-  const target = path.join(WATCH, `${name}.pdf`);
+  const target = path.join(WATCH, `DEMO-${name}.pdf`);
   fs.writeFileSync(`${target}.tmp`, buf);
   fs.renameSync(`${target}.tmp`, target);
-  return `${name}.pdf`;
+  return `DEMO-${name}.pdf`;
 }
 async function waitEngineLog(fileName, timeoutMs = 150000) {
   return waitFor(async () => (await engineLogs()).find(l => l.fileName === fileName && l.status), timeoutMs);
@@ -183,7 +184,7 @@ const RECEIPT = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.all
     }, 90000);
     record('B2', 'الإعدادات', 'البرنامج لقى قروب المستودع بالرقم', !!whFound, whFound || 'ما لقاه');
 
-    for (const [u, branch] of [['e2e_jeddah', MAIN_BRANCH], ['e2e_riyadh', OTHER_BRANCH]]) {
+    for (const [u, branch] of [['demo.e2e_jeddah', MAIN_BRANCH], ['demo.e2e_riyadh', OTHER_BRANCH]]) {
       const r = await admin.post('/admin/users', { full_name: `تجربة ${branch}`, username: u, role: 'warehouse', branch, password: TEST_PASS, password2: TEST_PASS }, '/admin/users');
       const ok = r.flash && (r.flash.type === 'success' || /مستخدم من قبل/.test(r.flash.text));
       record('B3', 'الحسابات', `إنشاء حساب مسؤول مستودع تجربة (${branch})`, ok, r.flash && r.flash.text);
@@ -191,14 +192,14 @@ const RECEIPT = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.all
     state.cleanup.push('users');
     const w = await admin.post('/admin/workers', { name: 'موظف تجربة', branch: MAIN_BRANCH }, '/admin/couriers');
     record('B4', 'الأسماء', 'إضافة موظف تجهيز', w.flash && (w.flash.type === 'success' || /موجود/.test(w.flash.text)), w.flash && w.flash.text);
-    const c = await admin.post('/admin/couriers', { name: 'موصل تجربة', phone: '0500000000', branch: MAIN_BRANCH }, '/admin/couriers');
+    const c = await admin.post('/admin/couriers', { name: 'موصل تجربة', phone: '0500000000', branch: MAIN_BRANCH, kind: 'outgoing' }, '/admin/couriers');
     record('B5', 'الأسماء', 'إضافة موصل', c.flash && (c.flash.type === 'success' || /موجود/.test(c.flash.text)), c.flash && c.flash.text);
 
     const jeddah = browser(SITE);
-    const jl = await jeddah.login('e2e_jeddah', TEST_PASS);
+    const jl = await jeddah.login('demo.e2e_jeddah', TEST_PASS);
     record('B6', 'الدخول', 'دخول مسؤول المستودع (جدة)', jl.location === '/documents', `→ ${jl.location}`);
     const riyadh = browser(SITE);
-    const rl = await riyadh.login('e2e_riyadh', TEST_PASS);
+    const rl = await riyadh.login('demo.e2e_riyadh', TEST_PASS);
     record('B7', 'الدخول', 'دخول مسؤول المستودع (الرياض)', rl.location === '/documents', `→ ${rl.location}`);
     const forbidden = await jeddah.get('/admin/users');
     record('B8', 'الصلاحيات', 'مسؤول المستودع ما يفتح صفحات الإدارة', forbidden.status === 403, `HTTP ${forbidden.status}`);
@@ -329,7 +330,7 @@ const RECEIPT = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.all
       state.cleanup.push('device');
       const beforeR = new Set(docIdsIn(await riyadh.html('/documents')));
       fs.mkdirSync(dev.outboxDir, { recursive: true });
-      fs.writeFileSync(path.join(dev.outboxDir, `E2E_branch_${STAMP}.pdf`), Buffer.concat([fs.readFileSync(path.join(SAMPLES, 'sample_clearance.pdf')), Buffer.from(`\n%${TAG}-branch\n`)]));
+      fs.writeFileSync(path.join(dev.outboxDir, `DEMO-E2E_branch_${STAMP}.pdf`), Buffer.concat([fs.readFileSync(path.join(SAMPLES, 'sample_clearance.pdf')), Buffer.from(`\n%${TAG}-branch\n`)]));
       dev.start();
       const done = await waitFor(async () => lines.find(l => /✅|⚠ \(|⏸|🧪|ℹ \(/.test(l)), 180000, 3000);
       await dev.stop();
@@ -360,8 +361,8 @@ const RECEIPT = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.all
     // ===== 8) القفل بعد محاولات خاطئة
     const lk = browser(SITE);
     let last = 0;
-    for (let i = 1; i <= 5; i++) last = (await lk.post('/login', { username: 'e2e_jeddah', password: `wrong-${i}` }, '/login')).status;
-    const lkHtml = (await lk.post('/login', { username: 'e2e_jeddah', password: TEST_PASS }, '/login')).html;
+    for (let i = 1; i <= 5; i++) last = (await lk.post('/login', { username: 'demo.e2e_jeddah', password: `wrong-${i}` }, '/login')).status;
+    const lkHtml = (await lk.post('/login', { username: 'demo.e2e_jeddah', password: TEST_PASS }, '/login')).html;
     record('J1', 'الأمان', '5 محاولات خاطئة تقفل الحساب 15 دقيقة (من نفس المكان)', /مقفل مؤقتاً/.test(lkHtml), `آخر رد: ${last}`);
     const adminAgain = browser(SITE);
     const aa = await adminAgain.login(ADMIN_USER, ADMIN_PASS);
@@ -382,7 +383,7 @@ const RECEIPT = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.all
       }
       if (state.cleanup.includes('users')) {
         const uh = await admin.html('/admin/users');
-        for (const [u, branch] of [['e2e_jeddah', MAIN_BRANCH], ['e2e_riyadh', OTHER_BRANCH]]) {
+        for (const [u, branch] of [['demo.e2e_jeddah', MAIN_BRANCH], ['demo.e2e_riyadh', OTHER_BRANCH]]) {
           const id = userIdOf(uh, u);
           if (!id) continue;
           const r = await admin.post(`/admin/users/${id}`, { full_name: `تجربة ${branch}`, role: 'warehouse', branch }, '/admin/users');

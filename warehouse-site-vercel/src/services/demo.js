@@ -13,8 +13,8 @@ const DEMO_DOC_WHERE = "(source_device = ? OR source_file_name LIKE ?)";
 const demoDocArgs = () => [DEMO_DEVICE, `${DEMO_FILE_PREFIX}%`];
 const DEMO_USER_PREFIX = 'demo.';
 // [الفرع، الاسم] — الفرع '' = لكل الفروع
-const DEMO_WORKERS = [['جدة', 'أحمد'], ['جدة', 'خالد'], ['الرياض', 'فهد'], ['الرياض', 'سعد'], ['القصيم', 'عبدالله'], ['القصيم', 'سلمان'], ['خميس مشيط', 'محمد'], ['خميس مشيط', 'علي']];
-const DEMO_COURIERS = [['جدة', 'ناصر'], ['جدة', 'تركي'], ['الرياض', 'بندر'], ['خميس مشيط', 'سالم'], ['', 'يوسف']];
+const DEMO_WORKERS = [['جدة', 'أحمد'], ['جدة', 'خالد'], ['الرياض', 'فهد'], ['الرياض', 'سعد'], ['القصيم', 'عبدالله'], ['القصيم', 'سلمان'], ['خميس مشيط', 'محمد'], ['خميس مشيط', 'علي'], ['جدة', 'موظف تجربة']];
+const DEMO_COURIERS = [['جدة', 'ناصر'], ['جدة', 'تركي'], ['الرياض', 'بندر'], ['خميس مشيط', 'سالم'], ['', 'يوسف'], ['جدة', 'موصل تجربة']];
 
 const EVENT_TRIGGERS_DROP = 'DROP TRIGGER IF EXISTS document_events_no_update; DROP TRIGGER IF EXISTS document_events_no_delete;';
 const EVENT_TRIGGERS_CREATE = `
