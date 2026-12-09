@@ -76,30 +76,58 @@
 
     <%# ---------- الخطوة التالية ---------- %>
     <% if (doc.status === 'received') { %>
-      <%# بدء التجهيز: كتابة اسم اللي يجهّز %>
+      <%# بدء التجهيز: يختار اسم اللي يجهّز من القائمة أو يكتب اسم جديد %>
       <form method="post" action="/documents/<%= doc.id %>/advance" class="card action-card start-prep" data-once>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <input type="hidden" name="expected_status" value="received">
         <div class="card-title"><span class="card-icon tone-received"><%- icon('user') %></span><h2>مين يجهّز هذا الفسح؟</h2></div>
-        <label for="worker_name_new" class="field-label">اسم اللي يجهّز الطلب:</label>
-        <input class="input" id="worker_name_new" name="worker_name_new" type="text" maxlength="60" autocomplete="off" required placeholder="اكتب الاسم" data-need="اكتب اسم اللي يجهّز الطلب.">
+        <% if (workers.length) { %>
+          <div class="choices choices-grid">
+            <% workers.forEach(function (w) { %>
+              <label class="choice">
+                <input type="radio" name="worker_name" value="<%= w.name %>">
+                <span class="choice-body"><span class="choice-title"><%= w.name %></span></span>
+              </label>
+            <% }) %>
+          </div>
+          <label for="worker_name_new" class="field-label">أو اكتب اسم جديد:</label>
+        <% } else { %>
+          <label for="worker_name_new" class="field-label">اسم اللي يجهّز الطلب:</label>
+        <% } %>
+        <input class="input" id="worker_name_new" name="worker_name_new" type="text" maxlength="60" autocomplete="off" placeholder="اكتب الاسم" data-pairs-with="worker_name" data-need="اختر اسم اللي يجهّز الطلب أو اكتبه.">
         <button type="submit" class="btn btn-primary btn-block btn-big"><%- icon('package') %> بدء التجهيز</button>
       </form>
     <% } else if (doc.status === 'preparing') { %>
-      <%# تمت المراجعة: كتابة اسم المشيك + عدد الطرود %>
+      <%# تمت المراجعة: اسم المشيك (من القائمة أو جديد، غير اللي جهّز) + عدد الطرود %>
+      <% var checkers = workers.filter(function (w) { return w.name !== doc.preparer_name; }); %>
       <form method="post" action="/documents/<%= doc.id %>/advance" class="card action-card next-step" data-once>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <input type="hidden" name="expected_status" value="preparing">
         <div class="card-title"><span class="card-icon tone-preparing"><%- icon('clipboardCheck') %></span><h2>مين شيّك على الطلب؟</h2></div>
         <% if (doc.preparer_name) { %><p class="card-sub">جهّزه: <strong><%= doc.preparer_name %></strong></p><% } %>
-        <label for="checker_name_new" class="field-label">اسم المشيك:</label>
-        <input class="input" id="checker_name_new" name="checker_name_new" type="text" maxlength="60" autocomplete="off" required placeholder="اكتب الاسم" data-need="اكتب اسم المشيك اللي شيّك على الطلب.">
+        <% if (checkers.length) { %>
+          <div class="choices choices-grid">
+            <% checkers.forEach(function (w) { %>
+              <label class="choice">
+                <input type="radio" name="checker_name" value="<%= w.name %>">
+                <span class="choice-body"><span class="choice-title"><%= w.name %></span></span>
+              </label>
+            <% }) %>
+          </div>
+          <label for="checker_name_new" class="field-label">أو اكتب اسم المشيك:</label>
+        <% } else { %>
+          <label for="checker_name_new" class="field-label">اسم المشيك:</label>
+        <% } %>
+        <input class="input" id="checker_name_new" name="checker_name_new" type="text" maxlength="60" autocomplete="off" placeholder="اكتب الاسم" data-pairs-with="checker_name" data-need="اختر اسم المشيك أو اكتبه.">
         <label for="parcels_count" class="field-label">عدد الطرود:</label>
         <input class="input input-short" id="parcels_count" name="parcels_count" type="number" inputmode="numeric" min="1" max="999" step="1" required placeholder="مثال: 3" data-need="اكتب عدد الطرود.">
         <button type="submit" class="btn btn-success btn-block btn-big"><%- icon('clipboardCheck') %> تمت المراجعة</button>
       </form>
     <% } else if (doc.status === 'prepared') { %>
-      <%# التسليم: نوع التوصيل + كتابة الاسم (والمخرج يرفع السند) %>
+      <%# التسليم: نوع التوصيل + الاسم (من القائمة أو جديد)، والمخرج يرفع السند.
+         الأسماء كلها ظاهرة (مخرجين وسواقين)، واختيار اسم يختار نوعه تلقائياً %>
+      <% var outgoingList = couriers.filter(function (c) { return c.kind !== 'driver'; }); %>
+      <% var driverList = couriers.filter(function (c) { return c.kind === 'driver'; }); %>
       <form method="post" action="/handover" class="card action-card handover-form" enctype="multipart/form-data" data-once>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <input type="hidden" name="doc_ids" value="<%= doc.id %>">
@@ -116,8 +144,20 @@
             <span class="choice-body"><span class="choice-title">سواق</span><span class="choice-sub">اسمه بس</span></span>
           </label>
         </div>
-        <label for="courier_name" class="field-label" data-delivery-name>اسم المخرج أو السواق:</label>
-        <input class="input" id="courier_name" name="courier_name" type="text" maxlength="80" autocomplete="off" required placeholder="اكتب الاسم" data-need="اكتب اسم اللي استلم الطلب.">
+        <span class="field-label" data-delivery-name>مين استلم الطلب؟</span>
+        <% [['outgoing', 'المخرجين', outgoingList], ['driver', 'السواقين', driverList]].forEach(function (g) { if (!g[2].length) return; %>
+          <span class="choices-group-label"><%= g[1] %></span>
+          <div class="choices choices-grid">
+            <% g[2].forEach(function (c) { %>
+              <label class="choice" data-kind="<%= g[0] %>">
+                <input type="radio" name="courier_id" value="<%= c.id %>" data-courier-kind="<%= g[0] %>">
+                <span class="choice-body"><span class="choice-title"><%= c.name %></span></span>
+              </label>
+            <% }) %>
+          </div>
+        <% }) %>
+        <label for="courier_name" class="field-label"><%= couriers.length ? 'أو اكتب اسم جديد:' : 'الاسم:' %></label>
+        <input class="input" id="courier_name" name="courier_name" type="text" maxlength="80" autocomplete="off" placeholder="اكتب الاسم" data-pairs-with="courier_id" data-need="اختر الاسم أو اكتبه.">
         <%# سند التسليم (إجباري): يصوّره من الجوال أو يختار ملف — ويروح مع رسالة الشحن لقروب العميل %>
         <div data-receipt-box>
           <label for="receipt" class="field-label">سند التسليم (صورة أو PDF):</label>

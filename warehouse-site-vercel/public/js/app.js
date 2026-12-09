@@ -458,17 +458,18 @@
     input.disabled = driver;
     if (driver) { input.removeAttribute('required'); clearFieldError(input); } else input.setAttribute('required', '');
     var label = form.querySelector('[data-delivery-name]');
-    if (label) label.textContent = checked ? (driver ? 'اسم السواق:' : 'اسم المخرج:') : 'اسم المخرج أو السواق:';
-    // الأسماء: كل نوع أسماءه بس (قبل ما يختار النوع ما تطلع أسماء)
-    var choices = form.querySelectorAll('.choice[data-kind]');
-    for (var i = 0; i < choices.length; i++) {
-      var kind = choices[i].getAttribute('data-kind');
-      var show = !!checked && (!kind || kind === checked.value);
-      choices[i].hidden = !show;
-      var radio = choices[i].querySelector('input[type="radio"]');
-      if (!show && radio && radio.checked) radio.checked = false;
-    }
+    if (label) label.textContent = checked ? (driver ? 'مين السواق؟' : 'مين المخرج؟') : 'مين استلم الطلب؟';
+    // الأسماء كلها تبقى ظاهرة. لو تغيّر النوع والاسم المختار من النوع الثاني: ينشال الاختيار
+    var picked = form.querySelector('input[data-courier-kind]:checked');
+    if (picked && checked && picked.getAttribute('data-courier-kind') !== checked.value) picked.checked = false;
   }
+  // اختيار اسم من القائمة يختار نوعه (مخرج/سواق) تلقائياً
+  document.addEventListener('change', function (event) {
+    var el = event.target;
+    if (!el || !el.hasAttribute || !el.hasAttribute('data-courier-kind') || !el.form) return;
+    var type = el.form.querySelector('[data-delivery][value="' + el.getAttribute('data-courier-kind') + '"]');
+    if (type && !type.checked) { type.checked = true; clearFieldError(type); applyDelivery(el.form); }
+  });
   document.addEventListener('change', function (event) {
     var el = event.target;
     if (el && el.hasAttribute && el.hasAttribute('data-delivery') && el.form) applyDelivery(el.form);

@@ -84,7 +84,8 @@ test('أسماء الموظفين والموصلين لكل فرع، ونفس ا
     const doc3 = await w.send('jeddah-2', 'جدة');
     const page = await w.jeddah.html(`/documents/${doc3}`);
     assert.doesNotMatch(page, /value="فهد"/);
-    assert.doesNotMatch(page, /value="عام"/, 'ما فيه قائمة أسماء: يكتب الاسم');
+    assert.match(page, /value="عام"/, 'الاسم العام يطلع لكل الفروع');
+    assert.match(page, /value="محمد"/);
 
     await assert.rejects(() => people.createWorker(w.site.db, { name: 'فهد', branch: 'الرياض' }), /موجود في القائمة في فرع الرياض/);
     await assert.doesNotReject(() => people.createWorker(w.site.db, { name: 'فهد', branch: 'جدة' }));

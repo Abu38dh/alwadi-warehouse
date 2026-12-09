@@ -29,13 +29,13 @@ test('بدء التجهيز يطلب اسم الموظف: أول مرة يُكت
   try {
     let page = await w.store.html('/documents/1');
     assert.match(page, /مين يجهّز هذا الفسح؟/);
-    assert.match(page, />اسم اللي يجهّز الطلب:</, 'خانة كتابة بس (بدون قائمة أسماء)');
+    assert.match(page, />اسم اللي يجهّز الطلب:</, 'ما فيه أسماء بعد => خانة كتابة بس');
     assert.doesNotMatch(page, /name="worker_name" value=/);
 
     // بدون اسم: ما يبدأ
     let r = await w.start(1, {});
     assert.match(r.html, /data-field="worker_name_new"><svg[^]*?اكتب اسم اللي يجهّز الطلب/, 'الخطأ مربوط بخانة الاسم (يطلع تحتها)');
-    assert.match(r.html, /id="worker_name_new"[^>]*data-need="اكتب اسم اللي يجهّز الطلب/, 'والصفحة تمنع الإرسال بدون اسم قبل ما يوصل للسيرفر');
+    assert.match(r.html, /id="worker_name_new"[^>]*data-need="اختر اسم اللي يجهّز الطلب أو اكتبه/, 'والصفحة تمنع الإرسال بدون اسم قبل ما يوصل للسيرفر');
     assert.equal(w.doc(1).status, 'received');
     assert.equal(w.count('workers'), 0);
 
@@ -45,9 +45,10 @@ test('بدء التجهيز يطلب اسم الموظف: أول مرة يُكت
     assert.equal(w.doc(1).worker, 'محمد');
     assert.match(r.html, /يجهّزه: محمد/);
 
-    // المستند الثاني: ما فيه قائمة أسماء (يكتب الاسم)، ونفس الاسم بتشكيل أو كتابة ثانية ما يتكرر
+    // المستند الثاني: الاسم صار في القائمة للاختيار، ونفس الاسم بتشكيل أو كتابة ثانية ما يتكرر
     page = await w.store.html('/documents/2');
-    assert.doesNotMatch(page, /name="worker_name" value=/);
+    assert.match(page, /name="worker_name" value="محمد"/);
+    assert.match(page, /أو اكتب اسم جديد/);
     await w.start(2, { worker_name_new: 'مُحمّد' });
     assert.equal(w.doc(2).worker, 'محمد');
     assert.equal(w.count('workers'), 1, 'ما تكرر الاسم');
@@ -77,8 +78,8 @@ test('التسليم: يُكتب اسم الموصل مباشرة بدون أي 
     assert.match(page, /تسليم الطلب/);
     assert.match(page, /name="delivery_type" value="outgoing"/);
     assert.match(page, /name="delivery_type" value="driver"/);
-    assert.match(page, />اسم المخرج أو السواق:</);
-    assert.doesNotMatch(page, /name="courier_id"/, 'ما فيه قائمة أسماء: يكتب الاسم');
+    assert.match(page, /مين استلم الطلب؟/);
+    assert.match(page, />الاسم:</, 'ما فيه أسماء بعد => خانة كتابة بس');
     assert.doesNotMatch(page, /href="\/handover"/, 'ما فيه صفحة تسليم منفصلة في القائمة');
 
     let r = await w.store.postAndFollow('/handover', { doc_ids: [1] }, '/documents');
@@ -92,7 +93,8 @@ test('التسليم: يُكتب اسم الموصل مباشرة بدون أي 
     assert.equal(w.count('couriers'), 1);
 
     page = await w.store.html('/documents/3');
-    assert.doesNotMatch(page, /name="courier_id"/, 'ما فيه قائمة: يكتب الاسم');
+    assert.match(page, /<span class="choices-group-label">المخرجين<\/span>[\s\S]*?data-courier-kind="outgoing"[\s\S]*?سالم/, 'الاسم صار في قائمة المخرجين');
+    assert.match(page, /أو اكتب اسم جديد/);
 
     // نفس الاسم مكتوب مرة ثانية: ما يتكرر
     await w.store.post('/handover', { courier_name: ' سالِم ', doc_ids: [3] }, '/documents');
@@ -117,7 +119,8 @@ test('الإدارة: صفحة الموظفين والموصلين — أسما�
     const khaled = w.site.db.prepare("SELECT id FROM workers WHERE name = 'خالد'").get().id;
     await w.admin.post(`/admin/workers/${khaled}`, { name: 'خالد' }, '/admin/couriers'); // بدون active = إيقاف
     page = await w.store.html('/documents/1');
-    assert.doesNotMatch(page, /value="خالد"/, 'ما فيه قائمة أسماء في صفحة الفسح');
+    assert.doesNotMatch(page, /value="خالد"/, 'الموقوف ما يظهر');
+    assert.match(page, /value="سعد"/);
 
     // لو أحد كتب اسم موقوف، يرجع فعّال (ما يتكرر)
     await w.start(1, { worker_name_new: 'خالد' });

@@ -615,6 +615,8 @@ test('المخرج والسواق: كل اسم بنوعه، وما ينستخد�
     assert.equal(w.site.db.prepare('SELECT kind FROM couriers WHERE name = ?').get('بندر').kind, 'driver');
     for (const d of [1, 2, 3]) await w.prepare(d);
     const page = await w.store.html('/documents/1');
+    // الأسماء كلها ظاهرة تحت نوعها (اختيار الاسم يختار النوع تلقائياً في الصفحة)
+    assert.match(page, /المخرجين<\/span>[\s\S]*?data-courier-kind="outgoing">[\s\S]*?ناصر[\s\S]*?السواقين<\/span>[\s\S]*?data-courier-kind="driver">[\s\S]*?بندر/);
     // سواق من القائمة كمخرج: مرفوض
     let r = await w.store.postAndFollow('/handover', { doc_ids: 1, courier_id: id('بندر'), delivery_type: 'outgoing' }, '/documents/1');
     assert.match(r.html, /بندر(&#34;|") مسجّل سواق، مو مخرج/);
