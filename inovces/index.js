@@ -242,7 +242,7 @@ const DOC_TYPES = {
   CLEARANCE: {
     id: 'clearance',
     name: 'فسح',
-    label: 'فسح جمركي',
+    label: 'فسح',
     subfolder: 'فسوحات',
     class: 'clearance',
     defaultCaption: 'السلام عليكم، مرفق بيان الفسح الخاص بكم. شكراً لتعاملكم معنا.'
@@ -3310,7 +3310,7 @@ async function syncExistingReviewFiles() {
   const reviewBase = path.join(CONFIG.invoicesDir, 'Review');
   const subfolders = [
     { sub: 'فواتير', label: 'فاتورة مبيعات', class: 'invoice' },
-    { sub: 'فسوحات', label: 'فسح جمركي', class: 'clearance' },
+    { sub: 'فسوحات', label: 'فسح', class: 'clearance' },
     { sub: 'مرتجعات', label: 'مرتجع', class: 'return' },
     { sub: 'كشوفات', label: 'كشف حساب', class: 'statement' }
   ];
