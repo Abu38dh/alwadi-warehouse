@@ -276,3 +276,28 @@ test('المالك يحذف فسح تجربة برقمه (مع سجله)، وغ�
     assert.match(await owner.html('/admin/data') + (await (await owner.post('/admin/data/documents/remove', { number: '55555' }, '/admin/data')).text()), /حذف فسح تجربة/);
   } finally { await site.close(); }
 });
+
+test('حذف بيانات العرض يشمل فسح الاختبار اللي جا من جهاز فرع وجهاز الاختبار نفسه، والحذف برقم داخلي (#id)', async () => {
+  const site = await startSite({ superadminUsername: 'owner' });
+  try {
+    const admin = await setupAdmin(site);
+    const key = await newKey(admin);
+    const p = fakePdf('relayed');
+    const relayed = (await (await upload(site, key, p, clearanceMeta(p, { doc_no: '', sales_order_no: '', file_name: 'الرياض~E2E-TEST-PC__r2-DEMO-E2E_branch_x.pdf' }))).json()).id;
+    const q = fakePdf('no-number');
+    const plain = (await (await upload(site, key, q, clearanceMeta(q, { doc_no: '', sales_order_no: '', file_name: 'Print_2026-12-09_x.pdf' }))).json()).id;
+    const now = new Date().toISOString();
+    site.db.prepare("INSERT INTO relay_devices (name, branch, active, created_at) VALUES ('E2E-TEST-PC', 'الرياض', 0, ?)").run(now);
+    site.db.prepare("INSERT INTO relay_devices (name, branch, active, created_at) VALUES ('ACC-RIYADH', 'الرياض', 1, ?)").run(now);
+    const hash = await auth.hashPassword(site.config, 'owner-secret-1');
+    site.db.prepare("INSERT INTO users (username, password_hash, full_name, role, active, created_at) VALUES ('owner', ?, 'المالك', 'admin', 1, ?)").run(hash, now);
+    const owner = browser(site.base);
+    await owner.post('/login', { username: 'owner', password: 'owner-secret-1' });
+    await owner.post('/admin/data/demo/remove', {}, '/admin/data');
+    assert.deepEqual(site.db.prepare('SELECT id FROM documents').all().map(r => r.id), [plain], 'فسح الفرع حق الاختبار انحذف');
+    assert.deepEqual(site.db.prepare('SELECT name FROM relay_devices').all().map(r => r.name), ['ACC-RIYADH'], 'جهاز الاختبار انحذف والحقيقي باقي');
+    await owner.post('/admin/data/documents/remove', { number: `#${plain}` }, '/admin/data');
+    assert.equal(site.db.prepare('SELECT COUNT(*) AS n FROM documents').get().n, 0, 'الحذف بالرقم الداخلي');
+    void relayed;
+  } finally { await site.close(); }
+});

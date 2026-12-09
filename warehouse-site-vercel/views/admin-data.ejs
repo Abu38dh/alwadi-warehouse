@@ -25,19 +25,19 @@
 
 <section class="card">
   <h2><%- icon('alert') %> حذف فسح تجربة</h2>
-  <p class="muted">للفسح اللي انطبع تجربة من طابعة البرنامج. اكتب رقمه (رقم أمر الشراء) وينحذف مع ملفه وسجله ورسائله. الحذف ما يرجع.</p>
+  <p class="muted">للفسح اللي انطبع تجربة من طابعة البرنامج. اكتب رقمه (رقم أمر الشراء، أو مثل #146 للي ما له رقم) وينحذف مع ملفه وسجله ورسائله. الحذف ما يرجع.</p>
   <form method="post" action="/admin/data/documents/remove" class="inline-add" data-once data-confirm="تحذف هذا الفسح نهائياً؟" data-confirm-danger>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <label for="del-number" class="sr-only">رقم الفسح</label>
-    <input class="input" id="del-number" name="number" type="text" inputmode="numeric" maxlength="40" required placeholder="رقم الفسح" dir="ltr">
+    <input class="input" id="del-number" name="number" type="text" inputmode="numeric" maxlength="40" required placeholder="رقم الفسح أو #146" dir="ltr">
     <button type="submit" class="btn btn-danger">حذف</button>
   </form>
 </section>
 
-<% if (demo && (demo.documents || demo.users || demo.workers || demo.couriers)) { %>
+<% if (demo && (demo.documents || demo.users || demo.workers || demo.couriers || demo.devices)) { %>
 <section class="card">
   <h2><%- icon('info') %> بيانات العرض</h2>
-  <p>على المنصة الحين بيانات عرض (عليها علامة): <strong><%= demo.documents %></strong> فسح · <%= demo.users %> حساب · <%= demo.workers %> موظف · <%= demo.couriers %> موصل.</p>
+  <p>على المنصة الحين بيانات عرض (عليها علامة): <strong><%= demo.documents %></strong> فسح · <%= demo.users %> حساب · <%= demo.workers %> موظف · <%= demo.couriers %> موصل<% if (demo.devices) { %> · <%= demo.devices %> جهاز فرع تجربة<% } %>.</p>
   <p class="muted">الحذف ما يلمس إلا بيانات العرض. بياناتكم الحقيقية تبقى.</p>
   <form method="post" action="/admin/data/demo/remove" class="form form-tight" data-once data-confirm="تحذف بيانات العرض كلها؟" data-confirm-danger>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">

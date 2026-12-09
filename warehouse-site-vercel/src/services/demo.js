@@ -9,8 +9,11 @@
  */
 const DEMO_DEVICE = 'DEMO';
 const DEMO_FILE_PREFIX = 'DEMO-'; // اسم الملف ما يظهر في الموقع، فالعلامة ما تبان في العرض
-const DEMO_DOC_WHERE = "(source_device = ? OR source_file_name LIKE ?)";
-const demoDocArgs = () => [DEMO_DEVICE, `${DEMO_FILE_PREFIX}%`];
+// الملف من جهاز فرع ينحفظ باسم "الفرع~الجهاز__rN-<اسم الملف>"، فعلامة العرض تجي في نصه
+const DEMO_DOC_WHERE = "(source_device = ? OR source_file_name LIKE ? OR source_file_name LIKE ?)";
+const demoDocArgs = () => [DEMO_DEVICE, `${DEMO_FILE_PREFIX}%`, `%-${DEMO_FILE_PREFIX}%`];
+// أجهزة الفروع اللي سجّلها الاختبار الشامل (deploy/e2e-test.js)
+const DEMO_RELAY_DEVICE_PREFIX = 'E2E-';
 const DEMO_USER_PREFIX = 'demo.';
 // [الفرع، الاسم] — الفرع '' = لكل الفروع
 const DEMO_WORKERS = [['جدة', 'أحمد'], ['جدة', 'خالد'], ['الرياض', 'فهد'], ['الرياض', 'سعد'], ['القصيم', 'عبدالله'], ['القصيم', 'سلمان'], ['خميس مشيط', 'محمد'], ['خميس مشيط', 'علي'], ['جدة', 'موظف تجربة']];
@@ -34,7 +37,8 @@ async function demoCounts(db) {
     documents: await one(`SELECT COUNT(*) AS n FROM documents WHERE ${DEMO_DOC_WHERE}`, ...demoDocArgs()),
     users: await one("SELECT COUNT(*) AS n FROM users WHERE username LIKE ?", `${DEMO_USER_PREFIX}%`),
     workers: await one(`SELECT COUNT(*) AS n FROM workers WHERE ${pairWhere(DEMO_WORKERS)}`, ...pairArgs(DEMO_WORKERS)),
-    couriers: await one(`SELECT COUNT(*) AS n FROM couriers WHERE ${pairWhere(DEMO_COURIERS)}`, ...pairArgs(DEMO_COURIERS))
+    couriers: await one(`SELECT COUNT(*) AS n FROM couriers WHERE ${pairWhere(DEMO_COURIERS)}`, ...pairArgs(DEMO_COURIERS)),
+    devices: await one('SELECT COUNT(*) AS n FROM relay_devices WHERE name LIKE ?', `${DEMO_RELAY_DEVICE_PREFIX}%`)
   };
 }
 
@@ -59,6 +63,14 @@ async function removeDemo(db) {
   const before = await demoCounts(db);
   await db.transaction(async (tx) => {
     await deleteDocuments(tx, (await tx.prepare(`SELECT id FROM documents WHERE ${DEMO_DOC_WHERE}`).all(...demoDocArgs())).map(r => r.id));
+    // أجهزة الفروع حق الاختبار (وصندوقها المؤقت)
+    const devIds = (await tx.prepare('SELECT id FROM relay_devices WHERE name LIKE ?').all(`${DEMO_RELAY_DEVICE_PREFIX}%`)).map(r => r.id);
+    if (devIds.length) {
+      const paths = (await tx.prepare(`SELECT path FROM relay_jobs WHERE device_id IN (${inList(devIds)}) AND path IS NOT NULL AND path != ''`).all(...devIds)).map(r => r.path);
+      if (paths.length) await tx.prepare(`DELETE FROM file_chunks WHERE key IN (${inList(paths)})`).run(...paths);
+      await tx.prepare(`DELETE FROM relay_jobs WHERE device_id IN (${inList(devIds)})`).run(...devIds);
+      await tx.prepare(`DELETE FROM relay_devices WHERE id IN (${inList(devIds)})`).run(...devIds);
+    }
     // حسابات العرض: سجل العمليات يبقى (بدون اسم الحساب)، وجلساتها تنتهي
     const userIds = (await tx.prepare('SELECT id FROM users WHERE username LIKE ?').all(`${DEMO_USER_PREFIX}%`)).map(r => r.id);
     if (userIds.length) {
@@ -85,10 +97,14 @@ async function removeDemo(db) {
  */
 async function removeDocumentsByNumber(db, number) {
   const n = String(number == null ? '' : number).trim().replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660));
-  if (!/^[A-Za-z0-9\/-]{3,40}$/.test(n)) return { count: 0, titles: [], invalid: true };
+  // "#146" = الفسح اللي ما له رقم (يطلع في القائمة برقمه الداخلي)
+  const byId = /^#(\d{1,9})$/.exec(n);
+  if (!byId && !/^[A-Za-z0-9\/-]{3,40}$/.test(n)) return { count: 0, titles: [], invalid: true };
   let rows = [];
   await db.transaction(async (tx) => {
-    rows = await tx.prepare('SELECT id, doc_no, sales_order_no FROM documents WHERE sales_order_no = ? OR doc_no = ?').all(n, n);
+    rows = byId
+      ? await tx.prepare('SELECT id, doc_no, sales_order_no FROM documents WHERE id = ?').all(Number(byId[1]))
+      : await tx.prepare('SELECT id, doc_no, sales_order_no FROM documents WHERE sales_order_no = ? OR doc_no = ?').all(n, n);
     await deleteDocuments(tx, rows.map(r => r.id));
   });
   return { count: rows.length, titles: rows.map(r => r.sales_order_no || r.doc_no || `#${r.id}`) };
