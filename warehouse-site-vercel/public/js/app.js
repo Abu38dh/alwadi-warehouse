@@ -459,9 +459,19 @@
     if (driver) { input.removeAttribute('required'); clearFieldError(input); } else input.setAttribute('required', '');
     var label = form.querySelector('[data-delivery-name]');
     if (label) label.textContent = checked ? (driver ? 'مين السواق؟' : 'مين المخرج؟') : 'مين استلم الطلب؟';
-    // الأسماء كلها تبقى ظاهرة. لو تغيّر النوع والاسم المختار من النوع الثاني: ينشال الاختيار
+    // الأسماء تطلع بعد اختيار النوع، وكل نوع يطلع تحته أسماءه بس
+    var names = form.querySelector('[data-courier-names]');
+    if (names) names.hidden = !checked;
+    var shown = 0;
+    Array.prototype.forEach.call(form.querySelectorAll('[data-courier-group]'), function (g) {
+      var on = !!(checked && g.getAttribute('data-courier-group') === checked.value);
+      g.hidden = !on;
+      if (on) shown += g.querySelectorAll('input[data-courier-kind]').length;
+    });
     var picked = form.querySelector('input[data-courier-kind]:checked');
-    if (picked && checked && picked.getAttribute('data-courier-kind') !== checked.value) picked.checked = false;
+    if (picked && (!checked || picked.getAttribute('data-courier-kind') !== checked.value)) picked.checked = false;
+    var newLabel = form.querySelector('[data-courier-new-label]');
+    if (newLabel) newLabel.textContent = shown ? 'أو اكتب اسم جديد:' : 'اكتب الاسم:';
   }
   // اختيار اسم من القائمة يختار نوعه (مخرج/سواق) تلقائياً
   document.addEventListener('change', function (event) {

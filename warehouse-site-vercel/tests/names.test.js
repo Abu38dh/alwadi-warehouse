@@ -93,7 +93,7 @@ test('التسليم: يُكتب اسم الموصل مباشرة بدون أي 
     assert.equal(w.count('couriers'), 1);
 
     page = await w.store.html('/documents/3');
-    assert.match(page, /<span class="choices-group-label">المخرجين<\/span>[\s\S]*?data-courier-kind="outgoing"[\s\S]*?سالم/, 'الاسم صار في قائمة المخرجين');
+    assert.match(page, /data-courier-group="outgoing">[\s\S]*?data-courier-kind="outgoing"[\s\S]*?سالم/, 'الاسم صار في قائمة المخرجين');
     assert.match(page, /أو اكتب اسم جديد/);
 
     // نفس الاسم مكتوب مرة ثانية: ما يتكرر

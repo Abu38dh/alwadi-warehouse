@@ -12,8 +12,10 @@ const pdfjsReady = import(VENDOR + 'legacy/build/pdf.min.mjs').then((lib) => {
 const containers = Array.from(document.querySelectorAll('.viewer-pages[data-src]'));
 const zoomLabel = document.getElementById('zoom-label');
 const ZOOMS = [1, 1.5, 2, 3];
-// دقة الرسم: أعلى من عرض الشاشة حتى يبقى النص واضحاً عند التكبير (مع حد أعلى لحماية ذاكرة الجوال)
-const MAX_BITMAP_WIDTH = 2200;
+// دقة الرسم: بكسل الصورة = بكسل الشاشة بالضبط (بدون تصغير من المتصفح، اللي يخلّي النص مغبّش)،
+// وعند التكبير تنرسم الصفحات من جديد بالدقة الجديدة. الحد الأعلى يحمي ذاكرة الجوال.
+const MAX_BITMAP_WIDTH = 6000;
+const loaded = new Map(); // container -> { pdf, stamp }
 let zoomIndex = 0;
 
 /** خانة الحالة لكل ملف: data-status-id، وإلا الخانة العامة */
@@ -32,6 +34,7 @@ function setStatus(container, text, isError) {
 function applyZoom() {
   for (const c of containers) c.dataset.zoom = String(ZOOMS[zoomIndex]);
   if (zoomLabel) zoomLabel.textContent = Math.round(ZOOMS[zoomIndex] * 100) + '%';
+  for (const [c, doc] of loaded) renderPages(c, doc).catch((e) => console.error(e));
 }
 
 const zoomIn = document.getElementById('zoom-in');
@@ -67,27 +70,42 @@ async function load(container) {
     disableWorkerRendering: true
   }).promise;
 
-  const cssWidth = Math.max(280, container.clientWidth);
-  const ratio = Math.min(window.devicePixelRatio || 1, 3) * 2;
+  const doc = { pdf, stamp: data.stamp, token: 0 };
+  loaded.set(container, doc);
+  await renderPages(container, doc);
+}
+
+/** يرسم كل صفحات الملف بعرض الحاوية × التكبير، وبدقة الشاشة بالضبط */
+async function renderPages(container, doc) {
+  const token = ++doc.token; // لو ضغط تكبير ثاني وهو يرسم، الرسم القديم يوقف
+  const { pdf, stamp } = doc;
+  const zoom = ZOOMS[zoomIndex];
+  const dpr = window.devicePixelRatio || 1;
+  const cssWidth = Math.max(280, container.clientWidth) * zoom;
+  const canvases = [];
   for (let n = 1; n <= pdf.numPages; n++) {
-    setStatus(container, pdf.numPages > 1 ? `جاري عرض الصفحة ${n} من ${pdf.numPages}...` : 'جاري عرض الملف...');
+    if (!container.dataset.rendered) setStatus(container, pdf.numPages > 1 ? `جاري عرض الصفحة ${n} من ${pdf.numPages}...` : 'جاري عرض الملف...');
     const page = await pdf.getPage(n);
     const base = page.getViewport({ scale: 1 });
-    const bitmapWidth = Math.min(MAX_BITMAP_WIDTH, Math.round(cssWidth * ratio));
+    const bitmapWidth = Math.min(MAX_BITMAP_WIDTH, Math.round(cssWidth * dpr));
     const viewport = page.getViewport({ scale: bitmapWidth / base.width });
     const canvas = document.createElement('canvas');
     canvas.className = 'viewer-page';
     canvas.width = Math.round(viewport.width);
     canvas.height = Math.round(viewport.height);
+    canvas.style.width = Math.round(cssWidth) + 'px';
+    canvas.style.height = Math.round(cssWidth * viewport.height / viewport.width) + 'px';
     canvas.setAttribute('role', 'img');
     canvas.setAttribute('aria-label', `الصفحة ${n}`);
-    container.appendChild(canvas);
     await page.render({ canvas, viewport }).promise;
     // الفسح المكتمل: الأسماء وعدد الطرود على آخر صفحة (stamp.js)
-    if (data.stamp && n === pdf.numPages && window.ClearanceStamp) {
-      try { await window.ClearanceStamp.draw(page, canvas, viewport, data.stamp); } catch (e) { console.error(e); }
+    if (stamp && n === pdf.numPages && window.ClearanceStamp) {
+      try { await window.ClearanceStamp.draw(page, canvas, viewport, stamp); } catch (e) { console.error(e); }
     }
+    if (token !== doc.token) return;
+    canvases.push(canvas);
   }
+  container.replaceChildren(...canvases);
   container.dataset.rendered = String(pdf.numPages);
   setStatus(container, '');
 }
