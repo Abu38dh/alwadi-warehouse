@@ -301,3 +301,32 @@ test('حذف بيانات العرض يشمل فسح الاختبار اللي �
     void relayed;
   } finally { await site.close(); }
 });
+
+test('الوضع المؤقت للعرض: الفسح المطبوع من جديد بنفس الرقم يدخل كفسح جديد، ويرجع طبيعي لما ينطفي', async () => {
+  const site = await startSite({ superadminUsername: 'owner' });
+  try {
+    const admin = await setupAdmin(site);
+    const key = await newKey(admin);
+    const hash = await auth.hashPassword(site.config, 'owner-secret-1');
+    site.db.prepare("INSERT INTO users (username, password_hash, full_name, role, active, created_at) VALUES ('owner', ?, 'المالك', 'admin', 1, ?)").run(hash, new Date().toISOString());
+    const owner = browser(site.base);
+    await owner.post('/login', { username: 'owner', password: 'owner-secret-1' });
+    const send = async (tag) => { const p = fakePdf(tag); return (await (await upload(site, key, p, clearanceMeta(p, { doc_no: '1912311', sales_order_no: '1912311' }))).json()); };
+    const first = await send('print-1');
+    assert.match(await owner.html('/admin/data'), /خلّه يدخل كفسح جديد/);
+    assert.equal((await admin.post('/admin/data/reprint-mode', { on: '1' }, '/admin/users')).status, 404, 'الإدارة ما تقدر');
+    assert.equal((await owner.post('/admin/data/reprint-mode', { on: '1' }, '/admin/data')).status, 302);
+    assert.match(await owner.html('/admin/data'), /رجّع الوضع الطبيعي/);
+    const second = await send('print-2');
+    const third = await send('print-3');
+    assert.equal(second.modified, false); assert.notEqual(second.id, first.id); assert.notEqual(third.id, second.id);
+    const rows = site.db.prepare('SELECT doc_no, sales_order_no, status, modified_flag FROM documents ORDER BY id').all();
+    assert.deepEqual(rows.map(r => r.doc_no), ['1912311', '1912311 (2)', '1912311 (3)']);
+    assert.ok(rows.every(r => r.sales_order_no === '1912311' && r.status === 'received' && !r.modified_flag));
+    assert.ok(site.db.prepare("SELECT 1 AS x FROM audit_log WHERE action = 'setting_changed'").get());
+    await owner.post('/admin/data/reprint-mode', { on: '0' }, '/admin/data');
+    const fourth = await send('print-4');
+    assert.equal(fourth.id, first.id, 'الوضع الطبيعي: نسخة لنفس الفسح');
+    assert.equal(fourth.modified, true);
+  } finally { await site.close(); }
+});

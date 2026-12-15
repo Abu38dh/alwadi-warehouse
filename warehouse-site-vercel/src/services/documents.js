@@ -6,6 +6,13 @@ const { formatWhen, durationSince } = require('./time');
 const notifications = require('./notifications');
 const storage = require('./storage');
 const { mainBranchName, allBranches, branchName } = require('./branches');
+const { getSetting, setSetting } = require('../db');
+
+// مؤقت (للعرض على الإدارة): الفسح اللي ينطبع من جديد بنفس الرقم يدخل كفسح جديد بدل ما يصير نسخة معدّلة.
+// يتشغّل ويطفى من صفحة "بيانات المنصة". الأصل (مطفي): نفس الرقم = نفس الفسح وعلامة "تعدّل".
+const REPRINT_AS_NEW_KEY = 'reprint_as_new';
+async function reprintAsNew(db) { return (await getSetting(db, REPRINT_AS_NEW_KEY, false)) === true; }
+async function setReprintAsNew(db, on) { await setSetting(db, REPRINT_AS_NEW_KEY, !!on); }
 
 const STATUSES = ['received', 'preparing', 'prepared', 'handed_to_courier'];
 const STATUS_LABELS = {
@@ -157,8 +164,17 @@ async function ingestDocument(db, config, { pdfBuffer, meta, fileOmitted = false
   const relPath = fileOmitted ? '' : `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}/${sha}.pdf`;
   if (!fileOmitted) await storage.putFile(db, relPath, pdfBuffer);
 
+  const asNew = await reprintAsNew(db);
   const result = await db.transaction(async (tx) => {
-    const existingDoc = fields.doc_no ? await tx.prepare('SELECT id FROM documents WHERE doc_no = ?').get(fields.doc_no) : null;
+    let existingDoc = fields.doc_no ? await tx.prepare('SELECT id FROM documents WHERE doc_no = ?').get(fields.doc_no) : null;
+    if (existingDoc && asNew) {
+      // رقم الفسح لازم يكون مميّز في القاعدة: النسخة الثانية تاخذ "1912311 (2)" والثالثة "(3)"...
+      for (let n = 2; ; n++) {
+        const candidate = `${fields.doc_no} (${n})`;
+        if (!(await tx.prepare('SELECT 1 AS x FROM documents WHERE doc_no = ?').get(candidate))) { fields.doc_no = candidate; break; }
+      }
+      existingDoc = null;
+    }
     if (existingDoc) {
       // نفس رقم المستند بملف مختلف: نسخة جديدة، ولا تتغير الحالة ولا يُحذف شيء
       const version = (await tx.prepare('SELECT COALESCE(MAX(version), 0) + 1 AS v FROM document_files WHERE document_id = ?').get(existingDoc.id)).v;
@@ -446,6 +462,8 @@ module.exports = {
   listMissingData,
   IngestError,
   ingestDocument,
+  reprintAsNew,
+  setReprintAsNew,
   canView,
   inUserBranch,
   CustomerError,

@@ -460,7 +460,16 @@ function adminRouter({ config, db, engine = null }) {
 
   router.get('/data', requireSuper, async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.render('admin-data', { title: 'بيانات المنصة', counts: await dataAdmin.counts(db), demo: await demo.demoCounts(db) });
+    res.render('admin-data', { title: 'بيانات المنصة', counts: await dataAdmin.counts(db), demo: await demo.demoCounts(db), reprintAsNew: await docs.reprintAsNew(db) });
+  });
+
+  // مؤقت للعرض: الفسح المطبوع من جديد بنفس الرقم يدخل كفسح جديد
+  router.post('/data/reprint-mode', requireSuper, async (req, res) => {
+    const on = req.body.on === '1';
+    await docs.setReprintAsNew(db, on);
+    await audit(db, { userId: req.user.id, action: 'setting_changed', details: on ? 'الفسح المطبوع من جديد: فسح جديد (للعرض)' : 'الفسح المطبوع من جديد: نسخة معدّلة لنفس الفسح', ip: req.ip });
+    auth.flash(req, 'success', on ? 'تمام: أي فسح ينطبع من جديد بنفس الرقم يدخل كفسح جديد.' : 'رجع الوضع الطبيعي: الفسح المطبوع من جديد بنفس الرقم يصير نسخة معدّلة لنفس الفسح.');
+    res.redirect('/admin/data');
   });
 
   router.get('/data/backup.json', requireSuper, async (req, res) => {

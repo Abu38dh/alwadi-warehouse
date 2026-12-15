@@ -24,6 +24,22 @@
 </section>
 
 <section class="card">
+  <h2><%- icon('refresh') %> الفسح المطبوع من جديد بنفس الرقم</h2>
+  <% if (reprintAsNew) { %>
+    <p><strong>الحين (مؤقت للعرض):</strong> يدخل كفسح جديد، ورقمه يطلع مثل <span dir="ltr">1912311 (2)</span>.</p>
+    <p class="muted">بعد العرض رجّعه للوضع الطبيعي: نفس الرقم = نفس الفسح، ويطلع عليه "المحاسب عدّل هذا الفسح".</p>
+  <% } else { %>
+    <p><strong>الحين (الطبيعي):</strong> يصير نسخة معدّلة لنفس الفسح، ويطلع عليه "المحاسب عدّل هذا الفسح".</p>
+    <p class="muted">للعرض على الإدارة: شغّل الوضع المؤقت عشان كل طباعة تدخل كفسح جديد.</p>
+  <% } %>
+  <form method="post" action="/admin/data/reprint-mode" class="inline-add" data-once>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="on" value="<%= reprintAsNew ? '0' : '1' %>">
+    <button type="submit" class="btn <%= reprintAsNew ? 'btn-primary' : 'btn-primary' %>"><%= reprintAsNew ? 'رجّع الوضع الطبيعي' : 'خلّه يدخل كفسح جديد (للعرض)' %></button>
+  </form>
+</section>
+
+<section class="card">
   <h2><%- icon('alert') %> حذف فسح تجربة</h2>
   <p class="muted">للفسح اللي انطبع تجربة من طابعة البرنامج. اكتب رقمه (رقم أمر الشراء، أو مثل #146 للي ما له رقم) وينحذف مع ملفه وسجله ورسائله. الحذف ما يرجع.</p>
   <form method="post" action="/admin/data/documents/remove" class="inline-add" data-once data-confirm="تحذف هذا الفسح نهائياً؟" data-confirm-danger>
