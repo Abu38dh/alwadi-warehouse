@@ -215,15 +215,20 @@ function documentsRouter({ config, db }) {
    * بعد ما يكتمل الفسح (سُلّم): الأسماء وعدد الطرود تنكتب على الورقة نفسها في العرض والطباعة
    * (جنب "قام بالتجهيز" و"قام بالمراجعة" و"قام بالارسال"). قبل الاكتمال: ما ينكتب شي.
    */
+  // الكتابة على الورقة تنضاف خطوة بخطوة: بدء التجهيز = اسم المجهّز، تمت المراجعة = المشيك وعدد الطرود،
+  // التسليم = المخرج/السواق. والتصحيح لورا يمسح بيانات الخطوة الملغاة، فتختفي من الورقة
+  const STAGE_ORDER = { received: 0, preparing: 1, prepared: 2, handed_to_courier: 3 };
   function paperStamp(doc) {
-    if (!doc || doc.status !== 'handed_to_courier') return null;
+    const stage = doc ? STAGE_ORDER[doc.status] || 0 : 0;
+    if (!stage) return null;
     const kind = doc.delivery_type === 'driver' ? 'سواق' : doc.delivery_type === 'outgoing' ? 'مخرج' : '';
-    return {
+    const stamp = {
       preparer: doc.preparer_name || '',
-      checker: doc.checker_name || '',
-      sender: doc.courier_name ? (kind ? `${doc.courier_name} (${kind})` : doc.courier_name) : '',
-      parcels: doc.parcels_count || null
+      checker: stage >= 2 ? doc.checker_name || '' : '',
+      sender: stage >= 3 && doc.courier_name ? (kind ? `${doc.courier_name} (${kind})` : doc.courier_name) : '',
+      parcels: stage >= 2 ? doc.parcels_count || null : null
     };
+    return stamp.preparer || stamp.checker || stamp.sender || stamp.parcels ? stamp : null;
   }
 
   async function findFile(req, { withData = true } = {}) {

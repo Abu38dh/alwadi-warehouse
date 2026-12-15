@@ -575,11 +575,12 @@ test('التسليم: لازم نوع التوصيل — المخرج اسمه +
   } finally { await w.site.close(); }
 });
 
-test('عدد الطرود وقت "تمت المراجعة"، وبعد الاكتمال الأسماء وعدد الطرود تروح للورقة (العرض والطباعة)', async () => {
+test('عدد الطرود وقت "تمت المراجعة"، والأسماء وعدد الطرود تنضاف للورقة خطوة بخطوة (العرض والطباعة)', async () => {
   const w = await world();
   try {
     await w.advance(w.store, 1, 'received', 'أحمد');
     assert.match(await w.store.html('/documents/1'), /name="parcels_count"/);
+    assert.deepEqual((await (await w.store.get('/documents/1/pdf-data')).json()).stamp, { preparer: 'أحمد', checker: '', sender: '', parcels: null }, 'بعد بدء التجهيز: اسم المجهّز على الورقة');
     for (const bad of [null, '0', 'abc', '1000', '-2']) {
       const r = await w.store.postAndFollow('/documents/1/advance', { expected_status: 'preparing', checker_name_new: 'خالد', parcels_count: bad }, '/documents/1');
       assert.match(r.html, /اكتب عدد الطرود/, `قيمة ${bad} مرفوضة`);
@@ -590,9 +591,11 @@ test('عدد الطرود وقت "تمت المراجعة"، وبعد الاكت
     assert.match(await w.admin.html('/documents/1'), /<dt>عدد الطرود<\/dt><dd>3<\/dd>/);
     assert.match(await w.admin.html('/documents/1'), /تمت المراجعة \(3 طرود\)/);
 
-    // قبل الاكتمال: ما فيه كتابة على الورقة
+    // الكتابة تنضاف خطوة بخطوة: بعد المراجعة = المجهّز والمشيك وعدد الطرود (بدون المرسل)
     let data = await (await w.admin.get('/documents/1/pdf-data')).json();
-    assert.equal(data.stamp, null);
+    assert.deepEqual(data.stamp, { preparer: 'أحمد', checker: 'خالد', sender: '', parcels: 3 });
+    data = await (await w.store.get('/documents/1/pdf-data')).json();
+    assert.equal(data.stamp.preparer, 'أحمد', 'المستودع يشوفها بعد');
 
     await w.store.post('/handover', { doc_ids: 1, courier_name: 'بندر', delivery_type: 'driver', receipt: null }, '/documents/1');
     data = await (await w.admin.get('/documents/1/pdf-data')).json();
@@ -600,9 +603,12 @@ test('عدد الطرود وقت "تمت المراجعة"، وبعد الاكت
 
     // التصحيح يرجّع: الورقة ترجع بدون كتابة، والتصحيح لورا "تمت المراجعة" يمسح عدد الطرود
     await w.admin.post('/documents/1/correct', { expected_status: 'handed_to_courier', reason: 'غلط' }, '/documents/1');
-    assert.equal((await (await w.admin.get('/documents/1/pdf-data')).json()).stamp, null);
+    assert.deepEqual((await (await w.admin.get('/documents/1/pdf-data')).json()).stamp, { preparer: 'أحمد', checker: 'خالد', sender: '', parcels: 3 }, 'التصحيح يشيل المرسل بس');
     await w.admin.post('/documents/1/correct', { expected_status: 'prepared', reason: 'العدد غلط' }, '/documents/1');
     assert.equal(w.doc(1).parcels_count, null);
+    assert.deepEqual((await (await w.admin.get('/documents/1/pdf-data')).json()).stamp, { preparer: 'أحمد', checker: '', sender: '', parcels: null });
+    await w.admin.post('/documents/1/correct', { expected_status: 'preparing', reason: 'غلط' }, '/documents/1');
+    assert.equal((await (await w.admin.get('/documents/1/pdf-data')).json()).stamp, null, 'رجع "وصل للمستودع": الورقة بدون كتابة');
   } finally { await w.site.close(); }
 });
 
