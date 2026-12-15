@@ -696,6 +696,9 @@ details + details { margin-top: 2px; }
 .viewer-status { text-align: center; color: var(--muted); padding: 28px 16px; font-weight: 600; }
 .viewer-status.viewer-error { color: var(--danger); background: var(--danger-bg); border-radius: var(--radius-sm); }
 .viewer-pages { overflow-x: auto; -webkit-overflow-scrolling: touch; direction: ltr; }
+/* مكبّر: الصفحة داخل إطار بطول الشاشة، تتحرك فيه بالسحب أو التمرير (والشريط ظاهر تحت الإطار مو تحت آخر الصفحة) */
+.viewer-pages:not([data-zoom="1"]) { overflow: auto; max-height: calc(100vh - 150px); max-height: calc(100dvh - 150px); cursor: grab; border-radius: 8px; }
+.viewer-pages.dragging { cursor: grabbing; user-select: none; }
 .viewer-page { display: block; box-sizing: content-box; max-width: none; background: #fff; border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); margin-bottom: 14px; }
 
 @media (min-width: 700px) {

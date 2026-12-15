@@ -223,7 +223,13 @@ function parseProblems(row) {
 }
 
 /** عنوان المستند: رقمه إن عُرف، وإلا رقمه التسلسلي في الموقع ("فسح رقم 12") */
-function docTitle({ id, doc_no, doc_type }) {
+/** رقم الفسح كما يطلع للناس: الطبعة الثانية في وضع العرض مخزّنة "1912311 (2)" (لأن الرقم مميّز في القاعدة) وتطلع "1912311" */
+function displayDocNo(docNo) {
+  return docNo ? String(docNo).replace(/\s\(\d+\)$/, '') : docNo;
+}
+
+function docTitle({ id, doc_no: rawDocNo, doc_type }) {
+  const doc_no = displayDocNo(rawDocNo);
   const typeLabel = DOC_TYPE_LABELS[doc_type] || 'مستند';
   // الرقم الحقيقي (من المستند) يظهر كما هو، والرقم الداخلي للموقع بعلامة # عشان ما يتلخبط معه
   return doc_no ? `${typeLabel} ${doc_no}` : `${typeLabel} #${id}`;
@@ -456,6 +462,7 @@ module.exports = {
   HANDED_TAB,
   tabsFor,
   docTitle,
+  displayDocNo,
   stageText,
   search,
   listLongestWaiting,

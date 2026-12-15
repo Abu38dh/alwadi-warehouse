@@ -323,6 +323,10 @@ test('الوضع المؤقت للعرض: الفسح المطبوع من جدي�
     const rows = site.db.prepare('SELECT doc_no, sales_order_no, status, modified_flag FROM documents ORDER BY id').all();
     assert.deepEqual(rows.map(r => r.doc_no), ['1912311', '1912311 (2)', '1912311 (3)']);
     assert.ok(rows.every(r => r.sales_order_no === '1912311' && r.status === 'received' && !r.modified_flag));
+    const page2 = await owner.html('/documents/' + second.id);
+    assert.match(page2, /فسح 1912311/);
+    assert.doesNotMatch(page2, /1912311 \(2\)/, 'الرقم يطلع بدون (2)');
+    assert.doesNotMatch(await owner.html('/documents'), /1912311 \(\d\)/);
     assert.ok(site.db.prepare("SELECT 1 AS x FROM audit_log WHERE action = 'setting_changed'").get());
     await owner.post('/admin/data/reprint-mode', { on: '0' }, '/admin/data');
     const fourth = await send('print-4');

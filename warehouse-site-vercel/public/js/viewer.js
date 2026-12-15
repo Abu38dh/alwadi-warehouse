@@ -31,10 +31,59 @@ function setStatus(container, text, isError) {
   el.classList.toggle('viewer-error', !!isError);
 }
 
+/** عرض الصفحة (بدون الإطار) عند التكبير الحالي */
+function pageCssWidth(container) {
+  return Math.floor((Math.max(280, container.clientWidth) - 2) * ZOOMS[zoomIndex]);
+}
+
+/** نقطة النظر الحالية كنسبة من الصفحة (عشان التكبير يبقى على نفس المكان) */
+function viewPoint(c) {
+  const w = c.scrollWidth, h = c.scrollHeight;
+  // أول تكبير (ما فيه تمرير بالعرض): نبدأ من يمين الورقة (بداية الكلام العربي) ومن فوق
+  const fx = w > c.clientWidth + 1 ? (c.scrollLeft + c.clientWidth / 2) / w : 1;
+  const fy = h > c.clientHeight + 1 ? (c.scrollTop + c.clientHeight / 2) / h : 0;
+  return { fx, fy };
+}
+function restoreView(c, { fx, fy }) {
+  c.scrollLeft = Math.max(0, fx * c.scrollWidth - c.clientWidth / 2);
+  c.scrollTop = Math.max(0, fy * c.scrollHeight - c.clientHeight / 2);
+}
+
 function applyZoom() {
-  for (const c of containers) c.dataset.zoom = String(ZOOMS[zoomIndex]);
   if (zoomLabel) zoomLabel.textContent = Math.round(ZOOMS[zoomIndex] * 100) + '%';
-  for (const [c, doc] of loaded) renderPages(c, doc).catch((e) => console.error(e));
+  for (const c of containers) {
+    const view = viewPoint(c);
+    c.dataset.zoom = String(ZOOMS[zoomIndex]);
+    // فوراً: الصفحات الحالية تكبر/تصغر بالمقاس الجديد، وبعدها تنرسم من جديد بدقة كاملة
+    const cssWidth = pageCssWidth(c);
+    for (const cv of c.querySelectorAll('canvas.viewer-page')) {
+      cv.style.width = cssWidth + 'px';
+      cv.style.height = Math.round(cssWidth * cv.height / cv.width) + 'px';
+    }
+    restoreView(c, view);
+    const doc = loaded.get(c);
+    if (doc) renderPages(c, doc).then(() => restoreView(c, view)).catch((e) => console.error(e));
+  }
+}
+
+// التكبير: سحب الصفحة بالماوس للتنقل فيها (الجوال يسحب بإصبعه أصلاً)
+for (const c of containers) {
+  let drag = null;
+  c.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || c.dataset.zoom === '1') return;
+    drag = { x: e.clientX, y: e.clientY, left: c.scrollLeft, top: c.scrollTop };
+    c.classList.add('dragging');
+    c.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  c.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    c.scrollLeft = drag.left - (e.clientX - drag.x);
+    c.scrollTop = drag.top - (e.clientY - drag.y);
+  });
+  const end = () => { drag = null; c.classList.remove('dragging'); };
+  c.addEventListener('pointerup', end);
+  c.addEventListener('pointercancel', end);
 }
 
 const zoomIn = document.getElementById('zoom-in');
@@ -79,10 +128,9 @@ async function load(container) {
 async function renderPages(container, doc) {
   const token = ++doc.token; // لو ضغط تكبير ثاني وهو يرسم، الرسم القديم يوقف
   const { pdf, stamp } = doc;
-  const zoom = ZOOMS[zoomIndex];
   const dpr = window.devicePixelRatio || 1;
   // -2 = إطار الصفحة (1px كل جهة): عرض الرسم نفسه = بكسل الشاشة بالضبط
-  const cssWidth = Math.floor((Math.max(280, container.clientWidth) - 2) * zoom);
+  const cssWidth = pageCssWidth(container);
   const canvases = [];
   for (let n = 1; n <= pdf.numPages; n++) {
     if (!container.dataset.rendered) setStatus(container, pdf.numPages > 1 ? `جاري عرض الصفحة ${n} من ${pdf.numPages}...` : 'جاري عرض الملف...');
