@@ -558,6 +558,7 @@ details + details { margin-top: 2px; }
 .stage-now .icon { color: var(--gold-2); }
 /* المراحل صف واحد بالعرض (في الجوال بعد) عشان زر الخطوة التالية يبان بدون تمرير */
 .stepper { grid-template-columns: repeat(4, 1fr); }
+.stepper.stepper-5 { grid-template-columns: repeat(5, 1fr); }
 .step { flex-direction: column; align-items: center; text-align: center; padding-bottom: 0; gap: 6px; }
 .step:not(:last-child)::after { inset-inline-start: calc(50% + 22px); inset-inline-end: calc(-50% + 22px); top: 17px; bottom: auto; width: auto; height: 2px; }
 .step-body { align-items: center; padding-top: 2px; }

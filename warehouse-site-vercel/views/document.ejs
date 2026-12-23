@@ -63,7 +63,7 @@
     <% if (isDriver) { steps.push({ label: 'وصل للعميل', at: doc.delivered_at, who: '' }); stepOrder = stepOrder.concat(['delivered']); if (doc.delivered_at) currentIndex = 4; } %>
     <section class="card step-card">
       <div class="card-title"><span class="card-icon"><%- icon('activity') %></span><h2>وين وصل الفسح؟</h2></div>
-      <ol class="stepper">
+      <ol class="stepper<%= steps.length > 4 ? ' stepper-5' : '' %>">
         <% steps.forEach(function (s, i) { %>
           <% var state = i <= currentIndex ? 'done' : (i === currentIndex + 1 ? 'next' : 'todo'); %>
           <li class="step step-<%= state %> st-<%= stepOrder[i] %>">
