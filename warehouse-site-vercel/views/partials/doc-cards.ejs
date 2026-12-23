@@ -14,16 +14,20 @@
 <% } else { %>
 
   <%# كل فسح في سطره، ومعه مراحله الأربع والوقت تحت كل مرحلة (نفس الشكل في الكمبيوتر والجوال) %>
-  <% var ORDER = ['received', 'preparing', 'prepared', 'handed_to_courier']; %>
+  <%# السواق له مرحلة خامسة "وصل للعميل" (صورة الاستلام) بلون مختلف. لو فيه سواق بالقائمة: كل الأسطر 5 أعمدة عشان تبقى المراحل تحت بعض %>
+  <% var hasDriverRow = documents.some(function (d) { return d.delivery_type === 'driver'; }); %>
   <div class="tl-list">
     <% documents.forEach(function (d) { %>
-      <% var cur = ORDER.indexOf(d.status); %>
+      <% var isDriver = d.delivery_type === 'driver'; %>
+      <% var ORDER = ['received', 'preparing', 'prepared', 'handed_to_courier'].concat(isDriver ? ['delivered'] : []); %>
+      <% var cur = ORDER.indexOf(d.status); if (isDriver && d.delivered_at) cur = 4; %>
       <% var steps = [
         { label: 'وصل للمستودع', at: d.received_at, who: '' },
         { label: 'قيد التجهيز', at: d.prep_started_at, who: d.preparer_name || '' },
         { label: 'تمت المراجعة', at: d.prepared_at, who: '' },
-        { label: d.delivery_type === 'driver' ? (d.delivered_at ? 'وصل للعميل' : 'مع السواق') : 'سُلّم للموصل', at: d.delivery_type === 'driver' && d.delivered_at ? d.delivered_at : d.handed_over_at, who: d.courier_name || '' }
+        { label: isDriver ? 'سُلّم للسواق' : (d.delivery_type === 'outgoing' ? 'سُلّم للمخرج' : 'سُلّم للموصل'), at: d.handed_over_at, who: d.courier_name || '' }
       ]; %>
+      <% if (isDriver) steps.push({ label: 'وصل للعميل', at: d.delivered_at, who: '' }); %>
       <a class="tl-row" href="/documents/<%= d.id %>">
         <span class="tl-info">
           <span class="tl-title"><%= d.title %></span>
@@ -40,7 +44,7 @@
             </span>
           <% } %>
         </span>
-        <ol class="tl" aria-label="مراحل <%= d.title %>">
+        <ol class="tl<%= hasDriverRow ? ' tl-5' : '' %>" aria-label="مراحل <%= d.title %>">
           <% steps.forEach(function (st, i) { %>
             <% var state = i <= cur ? 'done' : (i === cur + 1 ? 'next' : 'todo'); %>
             <li class="tl-step tl-<%= state %> st-<%= ORDER[i] %>">

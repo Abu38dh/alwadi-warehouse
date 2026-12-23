@@ -978,6 +978,7 @@ details + details { margin-top: 2px; }
 .tl-branch { color: var(--muted); font-weight: 600; }
 .tl-info .badges { margin-top: 3px; }
 .tl { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tl.tl-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .tl-step { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 1px; min-width: 0; }
 .tl-step:not(:last-child)::after { content: ''; position: absolute; top: 11px; inset-inline-start: calc(50% + 14px); inset-inline-end: calc(-50% + 14px); height: 2px; background: var(--border); border-radius: 2px; }
 .tl-done:not(:last-child)::after { background: var(--success); }
@@ -1024,6 +1025,8 @@ details + details { margin-top: 2px; }
 .st-preparing { --sc: var(--preparing); --sbg: var(--preparing-bg); }
 .st-prepared { --sc: var(--prepared); --sbg: var(--prepared-bg); }
 .st-handed_to_courier { --sc: var(--handed); --sbg: var(--handed-bg); }
+/* السواق: "وصل للعميل" (صورة الاستلام) بلون خاص غير "سُلّم للسواق" */
+.st-delivered { --sc: #7a3fc2; --sbg: #f3ecfc; }
 .tl-done .tl-dot, .step-done .step-dot { background: var(--sc); border-color: var(--sc); color: #fff; }
 .tl-done:not(:last-child)::after, .step-done:not(:last-child)::after { background: var(--sc); opacity: 0.55; }
 .tl-done .tl-label, .step-done .step-label { color: var(--sc); }

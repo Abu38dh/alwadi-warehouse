@@ -68,7 +68,7 @@ test('البرنامج يسحب الرسائل المنتظرة ويرد بال�
     assert.equal(r.json.max_age_minutes, 60);
     assert.equal(r.json.notifications.length, 2);
     const [a, b] = r.json.notifications;
-    assert.deepEqual(Object.keys(a).sort(), ['created_at', 'customer_number', 'id', 'target', 'text']);
+    assert.deepEqual(Object.keys(a).sort(), ['created_at', 'customer_number', 'event_type', 'id', 'target', 'text']);
     assert.equal(a.customer_number, '4001');
     assert.equal(b.customer_number, '4002');
 

@@ -487,6 +487,18 @@ test('سند التسليم: ينحمّل من الموقع وينرسل مع ن
   assert.match(lastAck().reason, /السند/);
 });
 
+test('رسالة "تم التوصيل" (السواق): المرفق اسمه "صورة الاستلام"', async () => {
+  reset();
+  const sent = fakeWhatsApp();
+  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(50, 1)]);
+  const id = ++nextId;
+  site.state.files[`${id}/9`] = { mime: 'image/jpeg', data: jpg };
+  const r = await app.deliverCustomerMessage({ ...msg(id, { text: 'السلام عليكم، تم توصيل طلبكم.' }), event_type: 'delivered', max_age_minutes: 60, attachments: [{ id: 9, mime: 'image/jpeg' }] });
+  assert.equal(r, true);
+  assert.match(sent[0].content, /صورة الاستلام 1.jpeg/);
+  assert.doesNotMatch(sent[0].content, /سند التسليم/);
+});
+
 test('رسالة الشحن بأكثر من صورة: لو انقطع الواتساب بعد أول صورة، الإعادة تكمل من الثانية (ما تتكرر الأولى)', async () => {
   reset();
   const sent = fakeWhatsApp();

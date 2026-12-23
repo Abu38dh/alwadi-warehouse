@@ -2407,7 +2407,9 @@ async function deliverCustomerMessage(n) {
       return REQUEUE;
     }
     const ext = f.mime === 'application/pdf' ? 'pdf' : (f.mime.split('/')[1] || 'jpg');
-    files.push(MessageMedia.fromBuffer(f.data, f.mime, `سند التسليم ${files.length + 1}.${ext}`));
+    // رسالة "تم التوصيل" (السواق): المرفق صورة الاستلام من العميل، وباقي الرسائل: سند التسليم
+    const attName = n.event_type === 'delivered' ? 'صورة الاستلام' : 'سند التسليم';
+    files.push(MessageMedia.fromBuffer(f.data, f.mime, `${attName} ${files.length + 1}.${ext}`));
   }
 
   try {

@@ -208,7 +208,7 @@ async function listPendingForProgram(db, limit = 5, now = Date.now()) {
   await db.prepare("UPDATE wa_notifications SET state = 'expired', last_error = ? WHERE state = 'pending' AND created_at < ?")
     .run(`ما أُرسلت خلال ${cfg.max_age_minutes} دقيقة فانلغت`, cutoff);
   const pending = await db.prepare(`
-    SELECT id, target, customer_number, text, created_at, attachment_ids FROM wa_notifications
+    SELECT id, target, event_type, customer_number, text, created_at, attachment_ids FROM wa_notifications
     WHERE state = 'pending' ORDER BY id ASC LIMIT ?
   `).all(limit);
   const rows = [];
