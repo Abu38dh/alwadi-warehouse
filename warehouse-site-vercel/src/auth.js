@@ -211,7 +211,7 @@ function safeEqual(a, b) {
 /** كل طلب يغيّر شيئاً لازم يحمل رمز الصفحة (حقل _csrf أو ترويسة x-csrf-token) */
 // نماذج رفع الملفات (multipart): الرمز داخل النموذج ما ينقرأ إلا بعد استلام الملف، فيُفحص في المسار نفسه بعد الرفع.
 // القائمة محددة بالاسم حتى ما يفلت أي مسار ثاني من الفحص.
-const CSRF_AFTER_UPLOAD = new Set(['/admin/customers/import', '/handover']);
+const CSRF_AFTER_UPLOAD = new Set(['/admin/customers/import', '/handover', '/handover/delivered']);
 
 function csrfRejected(res) {
   res.status(403).render('error', { title: 'انتهت صلاحية الصفحة', message: 'انتهت صلاحية الصفحة. ارجع وحدّث الصفحة ثم حاول مرة ثانية.' });

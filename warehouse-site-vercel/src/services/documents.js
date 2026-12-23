@@ -30,6 +30,20 @@ const OPEN_TABS = [
 // تبويب إضافي للإدارة فقط
 const HANDED_TAB = { status: 'handed_to_courier', label: 'سُلّمت', hint: 'استلمها الموصل' };
 
+// الفسح المقفول: سُلّم واكتمل (المخرج وقت التسليم، والسواق بعد صورة الاستلام)
+const CLOSED_SQL = "(d.status = 'handed_to_courier' AND d.delivered_at IS NOT NULL)";
+// اللي يشوفه المستودع ويشتغل عليه: غير المقفول، أو المقفول اللي فتحته الإدارة للتعديل
+const ACTIVE_SQL = `(NOT ${CLOSED_SQL} OR d.unlocked_at IS NOT NULL)`;
+/** الفسح سُلّم للسواق وما وصل للعميل للحين */
+function withDriver(doc) { return !!doc && doc.status === 'handed_to_courier' && !doc.delivered_at; }
+/** الفسح اكتمل (مقفول) */
+function isClosed(doc) { return !!doc && doc.status === 'handed_to_courier' && !!doc.delivered_at; }
+/** اسم الحالة للفسح نفسه: السواق = "مع السواق" ثم "وصل للعميل" */
+function statusLabelOf(doc) {
+  if (doc.status === 'handed_to_courier' && doc.delivery_type === 'driver') return doc.delivered_at ? 'وصل للعميل' : 'مع السواق';
+  return STATUS_LABELS[doc.status] || doc.status;
+}
+
 // متى بدأت المرحلة الحالية (لحساب "ينتظر منذ")
 const STAGE_START_SQL = "CASE d.status WHEN 'received' THEN d.received_at WHEN 'preparing' THEN d.prep_started_at WHEN 'prepared' THEN d.prepared_at ELSE d.handed_over_at END";
 
@@ -246,7 +260,10 @@ function stageText(doc, now = Date.now()) {
     case 'received': return `ينتظر بدء التجهيز منذ ${durationSince(doc.received_at, now)}`;
     case 'preparing': return `يتجهز منذ ${durationSince(doc.prep_started_at || doc.received_at, now)}${doc.preparer_name ? ` — يجهّزه ${doc.preparer_name}` : ''}`;
     case 'prepared': return `ينتظر الموصل منذ ${durationSince(doc.prepared_at || doc.received_at, now)}`;
-    case 'handed_to_courier': return `انسلّم ${formatWhen(doc.handed_over_at, now)}`;
+    case 'handed_to_courier':
+      if (withDriver(doc)) return `مع السواق منذ ${durationSince(doc.handed_over_at, now)}${doc.courier_name ? ` — ${doc.courier_name}` : ''}`;
+      if (doc.delivery_type === 'driver') return `وصل للعميل ${formatWhen(doc.delivered_at, now)}`;
+      return `انسلّم ${formatWhen(doc.handed_over_at, now)}`;
     default: return '';
   }
 }
@@ -262,7 +279,9 @@ function present(row) {
     problemLabels: problems.map(p => PROBLEM_LABELS[p] || p),
     typeLabel,
     title: docTitle(row),
-    statusLabel: STATUS_LABELS[row.status] || row.status,
+    statusLabel: statusLabelOf(row),
+    withDriver: withDriver(row),
+    closed: isClosed(row),
     stageStartedAt: stageStartedAt(row)
   };
 }
@@ -295,9 +314,10 @@ async function listByStatus(db, status, branch = null) {
  */
 async function listAll(db, branch = null, { includeHanded = false } = {}) {
   const b = branchWhere(branch);
-  const open = (await db.prepare(`${DOC_SELECT} WHERE d.status IN ('received', 'preparing', 'prepared')${b.sql} ORDER BY d.received_at ASC, d.id ASC LIMIT 500`).all(...b.params)).map(present);
+  // المفتوحة = اللي ما اكتمل (ومعها "مع السواق") + المقفول اللي فتحته الإدارة للمستودع
+  const open = (await db.prepare(`${DOC_SELECT} WHERE ${ACTIVE_SQL}${b.sql} ORDER BY d.received_at ASC, d.id ASC LIMIT 500`).all(...b.params)).map(present);
   if (!includeHanded) return open;
-  const handed = (await db.prepare(`${DOC_SELECT} WHERE d.status = 'handed_to_courier'${b.sql} ORDER BY d.handed_over_at DESC, d.id DESC LIMIT 100`).all(...b.params)).map(present);
+  const handed = (await db.prepare(`${DOC_SELECT} WHERE NOT ${ACTIVE_SQL}${b.sql} ORDER BY d.handed_over_at DESC, d.id DESC LIMIT 100`).all(...b.params)).map(present);
   return open.concat(handed);
 }
 
@@ -347,7 +367,7 @@ async function search(db, query, { includeHanded, branch = null }) {
     }
     where = `(${cond})`;
   }
-  if (!includeHanded) where += " AND d.status != 'handed_to_courier'";
+  if (!includeHanded) where += ` AND ${ACTIVE_SQL}`;
   if (branch) { where += ' AND d.branch = @branch'; params.branch = branch; }
   return (await db.prepare(`${DOC_SELECT} WHERE ${where} ORDER BY ${order} LIMIT 100`).all(params)).map(present);
 }
@@ -355,13 +375,13 @@ async function search(db, query, { includeHanded, branch = null }) {
 /** المستندات المفتوحة الأطول انتظاراً في مرحلتها الحالية */
 async function listLongestWaiting(db, limit = 6, branch = null) {
   const b = branchWhere(branch);
-  return (await db.prepare(`${DOC_SELECT} WHERE d.status != 'handed_to_courier'${b.sql} ORDER BY ${STAGE_START_SQL} ASC, d.id ASC LIMIT ?`).all(...b.params, limit)).map(present);
+  return (await db.prepare(`${DOC_SELECT} WHERE NOT ${CLOSED_SQL}${b.sql} ORDER BY ${STAGE_START_SQL} ASC, d.id ASC LIMIT ?`).all(...b.params, limit)).map(present);
 }
 
 /** المستندات المفتوحة التي بياناتها ناقصة (رقم العميل غير مقروء مثلاً) */
 async function listMissingData(db, limit = 20, branch = null) {
   const b = branchWhere(branch);
-  return (await db.prepare(`${DOC_SELECT} WHERE d.status != 'handed_to_courier' AND d.meta_problems != '[]'${b.sql} ORDER BY d.received_at ASC LIMIT ?`).all(...b.params, limit)).map(present);
+  return (await db.prepare(`${DOC_SELECT} WHERE NOT ${CLOSED_SQL} AND d.meta_problems != '[]'${b.sql} ORDER BY d.received_at ASC LIMIT ?`).all(...b.params, limit)).map(present);
 }
 
 async function countsByStatus(db, branch = null) {
@@ -420,7 +440,8 @@ async function getDocument(db, id) {
 function canView(user, doc) {
   if (!user || !doc) return false;
   if (user.role === 'admin') return true;
-  if (doc.status === 'handed_to_courier') return false;
+  // المقفول ما يشوفه المستودع إلا إذا فتحته الإدارة
+  if (isClosed(doc) && !doc.unlocked_at) return false;
   return inUserBranch(user, doc);
 }
 
@@ -472,6 +493,9 @@ module.exports = {
   reprintAsNew,
   setReprintAsNew,
   canView,
+  withDriver,
+  isClosed,
+  statusLabelOf,
   inUserBranch,
   CustomerError,
   setCustomer,

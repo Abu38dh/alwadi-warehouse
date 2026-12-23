@@ -74,6 +74,34 @@ function handoverRouter({ config, db }) {
     }
   });
 
+  // تأكيد توصيل السواق: صورة الاستلام من العميل — والفسح يقفل
+  router.post('/delivered', receiveFiles, requireCsrf, async (req, res) => {
+    const id = cleanIds([req.body.doc_id])[0];
+    const doc = id ? await docs.getDocument(db, id) : null;
+    if (!doc || !docs.canView(req.user, doc)) return res.redirect('/documents');
+    const back = `/documents/${id}`;
+    if (req.uploadError) { flash(req, 'danger', req.uploadError, 'delivery_receipt'); return res.redirect(back); }
+    if (!(req.files || []).some(f => f && f.buffer && f.buffer.length)) { flash(req, 'danger', 'صوّر الاستلام من العميل (صورة أو PDF) عشان يقفل الفسح.', 'delivery_receipt'); return res.redirect(back); }
+    let receipts;
+    try {
+      receipts = await attachments.storeFiles(db, config, req.files);
+    } catch (err) {
+      if (!(err instanceof attachments.AttachmentError)) throw err;
+      flash(req, 'danger', err.message, 'delivery_receipt');
+      return res.redirect(back);
+    }
+    try {
+      await workflow.confirmDelivery(db, { docId: id, user: req.user, receipts });
+      flash(req, 'success', `تم التوصيل: ${doc.title} وصل للعميل وانقفل، وصورة الاستلام راحت لقروب العميل.`);
+      const after = await docs.getDocument(db, id);
+      res.redirect(docs.canView(req.user, after) ? back : '/documents');
+    } catch (err) {
+      if (!(err instanceof workflow.WorkflowError)) throw err;
+      flash(req, err.code === 'status_changed' ? 'warn' : 'danger', err.message, err.code === 'receipt_required' ? 'delivery_receipt' : undefined);
+      res.redirect(back);
+    }
+  });
+
   return router;
 }
 

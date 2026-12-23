@@ -11,12 +11,13 @@
 const { getSetting, setSetting } = require('../db');
 const { formatRiyadh, startOfRiyadhDayIso } = require('./time');
 
-const EVENTS = ['received', 'preparing', 'prepared', 'handed_to_courier'];
+const EVENTS = ['received', 'preparing', 'prepared', 'handed_to_courier', 'delivered'];
 const EVENT_LABELS = {
   received: 'وصل الطلب للمستودع',
   preparing: 'بدأ تجهيز الطلب',
   prepared: 'تمت مراجعة الطلب',
-  handed_to_courier: 'تم شحن الطلب (سُلّم للموصل)'
+  handed_to_courier: 'تم شحن الطلب (سُلّم للموصل)',
+  delivered: 'وصل الطلب للعميل (السواق، مع صورة الاستلام)'
 };
 const STATE_LABELS = {
   pending: 'بانتظار الإرسال',
@@ -38,7 +39,8 @@ const DEFAULT_CONFIG = {
     received: { enabled: false, text: 'السلام عليكم، وصل طلبكم رقم {رقم_الفاتورة} للمستودع وبيبدأ تجهيزه قريباً.' },
     preparing: { enabled: true, text: 'السلام عليكم، طلبكم رقم {رقم_الفاتورة} قيد التجهيز في المستودع.' },
     prepared: { enabled: false, text: 'السلام عليكم، تم تجهيز طلبكم رقم {رقم_الفاتورة} وبيتم شحنه قريباً.' },
-    handed_to_courier: { enabled: true, text: 'السلام عليكم، تم شحن طلبكم رقم {رقم_الفاتورة} مع الموصل {اسم_الموصل}. شكراً لتعاملكم معنا.' }
+    handed_to_courier: { enabled: true, text: 'السلام عليكم، تم شحن طلبكم رقم {رقم_الفاتورة} مع الموصل {اسم_الموصل}. شكراً لتعاملكم معنا.' },
+    delivered: { enabled: true, text: 'السلام عليكم، تم توصيل طلبكم رقم {رقم_الفاتورة}. مرفق صورة الاستلام. شكراً لتعاملكم معنا.' }
   }
 };
 

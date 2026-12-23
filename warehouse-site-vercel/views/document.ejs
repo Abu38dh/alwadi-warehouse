@@ -8,7 +8,8 @@
   <div class="page-head-text">
     <div class="doc-head-title">
       <h1><%= doc.title %></h1>
-      <span class="status status-lg status-<%= doc.status %>"><%= doc.statusLabel %></span>
+      <span class="status status-lg status-<%= doc.withDriver ? 'prepared' : doc.status %>"><%= doc.statusLabel %></span>
+      <% if (doc.closed) { %><span class="badge <%= doc.unlocked_at ? 'badge-warn' : 'badge-info' %>"><%- icon(doc.unlocked_at ? 'undo' : 'check') %> <%= doc.unlocked_at ? 'مفتوح للتعديل' : 'مقفول' %></span><% } %>
     </div>
     <p class="page-sub">
       <% if (doc.customer_name) { %><strong><%= doc.customer_name %></strong><% } %>
@@ -19,7 +20,11 @@
   </div>
   <% if (files.length) { %>
     <div class="head-actions">
-      <button type="button" class="btn btn-ghost" data-print-pdf="/documents/<%= doc.id %>/pdf-data" data-view="/documents/<%= doc.id %>/view"><%- icon('printer') %> طباعة الفسح</button>
+      <% if (canPrint) { %>
+        <button type="button" class="btn btn-ghost" data-print-pdf="/documents/<%= doc.id %>/pdf-data" data-view="/documents/<%= doc.id %>/view"><%- icon('printer') %> طباعة الفسح</button>
+      <% } else { %>
+        <span class="btn btn-ghost disabled" aria-disabled="true" title="الطباعة بعد ما تعطيه لموظف"><%- icon('printer') %> الطباعة بعد ما تعطيه لموظف</span>
+      <% } %>
       <a class="btn btn-ghost" href="/documents/<%= doc.id %>/view"><%- icon('eye') %> فتح الفسح</a>
     </div>
   <% } %>
@@ -47,12 +52,15 @@
     <%# ---------- مراحل الفسح: وين وصل ومين سوّى كل خطوة ---------- %>
     <% var stepOrder = ['received', 'preparing', 'prepared', 'handed_to_courier']; %>
     <% var currentIndex = stepOrder.indexOf(doc.status); %>
+    <% var isDriver = doc.delivery_type === 'driver'; %>
     <% var steps = [
       { label: 'وصل للمستودع', at: doc.received_at, who: '' },
       { label: 'قيد التجهيز', at: doc.prep_started_at, who: doc.preparer_name ? ('يجهّزه: ' + doc.preparer_name) : '' },
       { label: 'تمت المراجعة', at: doc.prepared_at, who: doc.checker_name ? ('المشيك: ' + doc.checker_name) : '' },
-      { label: 'سُلّم للموصل', at: doc.handed_over_at, who: doc.courier_name ? ((doc.delivery_type === 'driver' ? 'السواق: ' : doc.delivery_type === 'outgoing' ? 'المخرج: ' : 'الموصل: ') + doc.courier_name) : '' }
+      { label: isDriver ? 'سُلّم للسواق' : 'سُلّم للموصل', at: doc.handed_over_at, who: doc.courier_name ? ((isDriver ? 'السواق: ' : doc.delivery_type === 'outgoing' ? 'المخرج: ' : 'الموصل: ') + doc.courier_name) : '' }
     ]; %>
+    <%# السواق: خطوة زيادة "وصل للعميل" (صورة الاستلام) — والفسح يقفل بعدها %>
+    <% if (isDriver) { steps.push({ label: 'وصل للعميل', at: doc.delivered_at, who: '' }); stepOrder = stepOrder.concat(['delivered']); if (doc.delivered_at) currentIndex = 4; } %>
     <section class="card step-card">
       <div class="card-title"><span class="card-icon"><%- icon('activity') %></span><h2>وين وصل الفسح؟</h2></div>
       <ol class="stepper">
@@ -74,8 +82,38 @@
       </ol>
     </section>
 
+    <%# ---------- القفل: الفسح المكتمل ما يتعدّل من المستودع إلا إذا فتحته الإدارة ---------- %>
+    <% if (doc.closed && user.role === 'admin') { %>
+      <section class="card card-quiet lock-card">
+        <div class="card-title"><span class="card-icon"><%- icon(doc.unlocked_at ? 'undo' : 'check') %></span><h2><%= doc.unlocked_at ? 'الفسح مفتوح للمستودع' : 'الفسح مقفول' %></h2></div>
+        <p class="muted"><%= doc.unlocked_at ? 'المستودع يقدر يرجّعه خطوة ويعدّل، وأول ما يكمّله يقفل من جديد.' : 'اكتمل الفسح، والمستودع ما يقدر يرجّعه أو يعدّل فيه إلا إذا فتحته له.' %></p>
+        <form method="post" action="/documents/<%= doc.id %>/unlock" data-once<% if (!doc.unlocked_at) { %> data-confirm="تفتح الفسح للمستودع عشان يعدّل فيه؟"<% } %>>
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <input type="hidden" name="open" value="<%= doc.unlocked_at ? '0' : '1' %>">
+          <button type="submit" class="btn <%= doc.unlocked_at ? 'btn-ghost' : 'btn-primary' %>"><%- icon(doc.unlocked_at ? 'check' : 'undo') %> <%= doc.unlocked_at ? 'قفل الفسح' : 'فتح الفسح للمستودع' %></button>
+        </form>
+      </section>
+    <% } else if (doc.closed && doc.unlocked_at) { %>
+      <div class="alert alert-warn alert-block"><div class="alert-row"><%- icon('undo') %><span>الإدارة فتحت لك هذا الفسح: تقدر ترجّعه خطوة (تحت "تصحيح") وتعدّل، وأول ما تكمّله يقفل من جديد.</span></div></div>
+    <% } %>
+
     <%# ---------- الخطوة التالية ---------- %>
-    <% if (doc.status === 'received') { %>
+    <% if (doc.withDriver) { %>
+      <%# السواق: الفسح مفتوح لين يرفعون صورة الاستلام من العميل %>
+      <form method="post" action="/handover/delivered" class="card action-card delivery-form" enctype="multipart/form-data" data-once>
+        <div class="card-title"><span class="card-icon tone-gold"><%- icon('truck') %></span><h2>مع السواق<% if (doc.courier_name) { %>: <%= doc.courier_name %><% } %></h2></div>
+        <p class="muted">لما يوصّل الطلب ويجيب الاستلام من العميل: صوّر الاستلام واضغط "تم التوصيل"، والفسح يقفل.</p>
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="doc_id" value="<%= doc.id %>">
+        <label for="delivery_receipt" class="field-label">صورة الاستلام من العميل:</label>
+        <div class="receipt-preview" data-receipt-preview hidden></div>
+        <label class="receipt-pick">
+          <input id="delivery_receipt" name="receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple required data-receipt data-need="صوّر الاستلام من العميل.">
+          <span class="receipt-pick-btn"><%- icon('upload') %> <span data-receipt-label>صوّر الاستلام أو اختر ملف</span></span>
+        </label>
+        <button type="submit" class="btn btn-success btn-block btn-big"><%- icon('check') %> تم التوصيل</button>
+      </form>
+    <% } else if (doc.status === 'received') { %>
       <%# بدء التجهيز: يختار اسم اللي يجهّز من القائمة أو يكتب اسم جديد %>
       <form method="post" action="/documents/<%= doc.id %>/advance" class="card action-card start-prep" data-once>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -233,7 +271,7 @@
       </dl>
       <% if (attachments.length) { %>
         <div class="attach-list">
-          <span class="attach-title"><%- icon('file') %> سند التسليم</span>
+          <span class="attach-title"><%- icon('file') %> <%= doc.delivery_type === 'driver' ? 'صور الاستلام' : 'سند التسليم' %></span>
           <div class="attach-items">
             <% attachments.forEach(function (a) { %>
               <a class="attach-item" href="/documents/<%= doc.id %>/attachments/<%= a.id %>" target="_blank" rel="noopener">
@@ -276,7 +314,7 @@
                 <% if (e.type === 'note') { %><span class="tag">ملاحظة</span> <%= e.text %>
                 <% } else if (e.type === 'shortage') { %><span class="tag tag-danger">نقص</span> <%= e.text %>
                 <% } else if (e.type === 'shortage_closed') { %><span class="tag tag-success">إقفال نقص</span> <%= e.text %>
-                <% } else if (e.type === 'correction') { %><span class="tag tag-warn">تصحيح</span> رجعت الحالة من "<%= statusLabels[e.from_status] %>" إلى "<%= statusLabels[e.to_status] %>" — السبب: <%= e.text %>
+                <% } else if (e.type === 'correction') { %><span class="tag tag-warn">تصحيح</span> <% if (e.from_status === e.to_status) { %>رجع من "وصل للعميل" إلى "مع السواق"<% } else { %>رجعت الحالة من "<%= statusLabels[e.from_status] %>" إلى "<%= statusLabels[e.to_status] %>"<% } %> — السبب: <%= e.text %>
                 <% } else { %><%= e.text === 'تم التجهيز' ? 'تمت المراجعة' : (e.text || e.type) %><% if (e.courier_name) { %>: <%= e.courier_name %><% } %><% if (e.worker_name) { %> — <%= e.to_status === 'prepared' ? 'شيّك عليه' : 'يجهّزه' %> <%= e.worker_name %><% } %><% } %>
               </div>
               <div class="timeline-meta">
@@ -319,15 +357,15 @@
       </section>
     <% } %>
 
-    <%# ---------- تصحيح (الإدارة فقط) ---------- %>
-    <% if (user.role === 'admin' && previousStatus) { %>
+    <%# ---------- تصحيح: الإدارة، أو المستودع لو الإدارة فتحت له الفسح ---------- %>
+    <% if (canCorrect && previousStatus) { %>
       <section class="card card-quiet">
         <details>
           <summary class="summary-link"><%- icon('undo') %> تصحيح: إرجاع الحالة خطوة للخلف</summary>
           <form method="post" action="/documents/<%= doc.id %>/correct" class="form"
-                data-confirm="ترجع حالة الفسح من &quot;<%= doc.statusLabel %>&quot; إلى &quot;<%= statusLabels[previousStatus] %>&quot;؟" data-confirm-danger data-once>
+                data-confirm="ترجع حالة الفسح من &quot;<%= doc.statusLabel %>&quot; إلى &quot;<%= correctionFrom === 'delivered' ? 'مع السواق' : statusLabels[previousStatus] %>&quot;؟" data-confirm-danger data-once>
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-            <input type="hidden" name="expected_status" value="<%= doc.status %>">
+            <input type="hidden" name="expected_status" value="<%= correctionFrom %>">
             <label for="reason">سبب التصحيح</label>
             <textarea class="input" id="reason" name="reason" rows="2" maxlength="1000" required data-need="اكتب سبب التصحيح."></textarea>
             <div class="form-actions">

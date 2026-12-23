@@ -261,7 +261,10 @@ function whatsappRouter({ db, engine }) {
 
   router.post('/messages/status', async (req, res) => {
     const input = { max_age_minutes: Number(req.body.max_age_minutes), events: {} };
+    const current = await notifications.getConfig(db);
     for (const ev of notifications.EVENTS) {
+      // رسالة ما كانت في النموذج (صفحة مفتوحة من قبل إضافتها): تبقى زي ما هي
+      if (!(`text_${ev}` in req.body)) { input.events[ev] = current.events[ev]; continue; }
       input.events[ev] = { enabled: req.body[`enabled_${ev}`] === '1', text: String(req.body[`text_${ev}`] || '') };
     }
     try {

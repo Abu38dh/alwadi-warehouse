@@ -9,7 +9,9 @@
  *    (الأولى تنجح، الثانية ترى "تغيّرت الحالة").
  *  - كل تغيير يُسجَّل في document_events (من، متى، من حالة إلى حالة). لا شيء يُحذف أبداً.
  *  - الملاحظة والنقص لا يغيّران الحالة. النقص يبقى مفتوحاً حتى يُقفل مع وصف الحل.
- *  - التصحيح: خطوة واحدة للخلف مع سبب (الصلاحية تُفحص في المسار: الإدارة فقط).
+ *  - التصحيح: خطوة واحدة للخلف مع سبب (الصلاحية تُفحص في المسار: الإدارة، أو المستودع لو الإدارة فتحت له الفسح).
+ *  - السواق: الفسح يبقى "مع السواق" (مفتوح) لين يرفعون صورة الاستلام من العميل، وبعدها يقفل.
+ *    المخرج: يقفل وقت التسليم. الفسح المقفول ما يتعدّل من المستودع إلا إذا فتحته الإدارة.
  */
 const { STATUS_LABELS } = require('./documents');
 const { findOrCreateWorker, findOrCreateCourier, PeopleError } = require('./people');
@@ -27,8 +29,17 @@ const NEXT_STEP = {
 const PREVIOUS_STATUS = {
   preparing: 'received',
   prepared: 'preparing',
-  handed_to_courier: 'prepared'
+  handed_to_courier: 'prepared',
+  // "وصل للعميل" (سواق) ترجع خطوة = "مع السواق"
+  delivered: 'handed_to_courier'
 };
+
+/** الخطوة اللي يرجع منها التصحيح لهذا الفسح (السواق اللي وصّل له خطوة زيادة) */
+function correctionStep(doc) {
+  if (!doc) return null;
+  if (doc.status === 'handed_to_courier' && doc.delivery_type === 'driver' && doc.delivered_at) return 'delivered';
+  return PREVIOUS_STATUS[doc.status] ? doc.status : null;
+}
 
 // نوع التوصيل وقت التسليم
 const DELIVERY_TYPES = {
@@ -144,7 +155,9 @@ async function handOver(db, { docIds, courierId, courierName, deliveryType, user
       }
     }
     const at = new Date().toISOString();
-    const update = tx.prepare("UPDATE documents SET status = 'handed_to_courier', handed_over_at = ?, handed_by_user_id = ?, courier_id = ?, delivery_type = ? WHERE id = ? AND status = 'prepared'");
+    // المخرج يقفل الفسح وقت التسليم، والسواق يبقيه مفتوح لين صورة الاستلام. الاكتمال يقفل الفسح من جديد لو كانت الإدارة فاتحته
+    const closes = deliveryType !== 'driver';
+    const update = tx.prepare(`UPDATE documents SET status = 'handed_to_courier', handed_over_at = ?, handed_by_user_id = ?, courier_id = ?, delivery_type = ?, delivered_at = ?${closes ? ', unlocked_at = NULL, unlocked_by_user_id = NULL' : ''} WHERE id = ? AND status = 'prepared'`);
     const done = [];
     const skipped = [];
     const docBranch = tx.prepare('SELECT branch FROM documents WHERE id = ?');
@@ -152,8 +165,8 @@ async function handOver(db, { docIds, courierId, courierName, deliveryType, user
       // موصل فرع ثاني ما يستلم فسوحات هذا الفرع (الموصل بدون فرع = لكل الفروع)
       const doc = await docBranch.get(id);
       if (courier.branch && doc && doc.branch && doc.branch !== courier.branch) { skipped.push(id); continue; }
-      if ((await update.run(at, user.id, courier.id, deliveryType, id)).changes === 1) {
-        const eventId = await addEvent(tx, { documentId: id, type: 'status_change', from: 'prepared', to: 'handed_to_courier', userId: user.id, courierId: courier.id, text: `سُلّم لل${type.label}`, at });
+      if ((await update.run(at, user.id, courier.id, deliveryType, closes ? at : null, id)).changes === 1) {
+        const eventId = await addEvent(tx, { documentId: id, type: 'status_change', from: 'prepared', to: 'handed_to_courier', userId: user.id, courierId: courier.id, text: closes ? `سُلّم لل${type.label}` : 'سُلّم للسواق — في الطريق للعميل', at });
         const attachmentIds = receipts.length ? await attachments.attachToDocument(tx, { docId: id, eventId, files: receipts, userId: user.id }) : [];
         await notifications.enqueueForEvent(tx, { docId: id, eventType: 'handed_to_courier', eventId, attachmentIds });
         done.push(id);
@@ -167,6 +180,41 @@ async function handOver(db, { docIds, courierId, courierName, deliveryType, user
   });
 }
 
+/**
+ * تأكيد توصيل السواق: صورة الاستلام من العميل (إجبارية) — والفسح يقفل، ورسالة "تم التوصيل" مع الصورة لقروب العميل.
+ * receipts: ملفات محفوظة من attachments.storeFiles
+ */
+async function confirmDelivery(db, { docId, user, receipts = [] }) {
+  if (!receipts.length) throw new WorkflowError('receipt_required', 'صوّر الاستلام من العميل (صورة أو PDF) عشان يقفل الفسح.');
+  return db.transaction(async (tx) => {
+    const at = new Date().toISOString();
+    const info = await tx.prepare(`UPDATE documents SET delivered_at = ?, unlocked_at = NULL, unlocked_by_user_id = NULL
+      WHERE id = ? AND status = 'handed_to_courier' AND delivery_type = 'driver' AND delivered_at IS NULL`).run(at, docId);
+    if (info.changes !== 1) throw new WorkflowError('status_changed', 'الفسح مو "مع السواق" (يمكن أكّد أحد التوصيل قبلك).');
+    const eventId = await addEvent(tx, { documentId: docId, type: 'status_change', from: 'handed_to_courier', to: 'handed_to_courier', userId: user.id, text: 'وصل للعميل — صورة الاستلام', at });
+    const attachmentIds = await attachments.attachToDocument(tx, { docId, eventId, files: receipts, userId: user.id });
+    await notifications.enqueueForEvent(tx, { docId, eventType: 'delivered', eventId, attachmentIds });
+    return { eventId };
+  });
+}
+
+/** الإدارة تفتح الفسح المقفول للمستودع (يقدر يرجّعه خطوة ويعدّل)، أو تقفله من جديد */
+async function setUnlocked(db, { docId, user, unlocked }) {
+  return db.transaction(async (tx) => {
+    const doc = await tx.prepare('SELECT status, delivered_at, unlocked_at FROM documents WHERE id = ?').get(docId);
+    if (!doc) throw new WorkflowError('not_found', 'المستند غير موجود.');
+    if (unlocked) {
+      if (!(doc.status === 'handed_to_courier' && doc.delivered_at)) throw new WorkflowError('not_closed', 'الفسح مو مقفول — المستودع يشتغل عليه أصلاً.');
+      if (doc.unlocked_at) throw new WorkflowError('already_open', 'الفسح مفتوح للمستودع من قبل.');
+      await tx.prepare('UPDATE documents SET unlocked_at = ?, unlocked_by_user_id = ? WHERE id = ?').run(new Date().toISOString(), user.id, docId);
+    } else {
+      if (!doc.unlocked_at) throw new WorkflowError('already_locked', 'الفسح مقفول من قبل.');
+      await tx.prepare('UPDATE documents SET unlocked_at = NULL, unlocked_by_user_id = NULL WHERE id = ?').run(docId);
+    }
+    await addEvent(tx, { documentId: docId, type: 'note', userId: user.id, text: unlocked ? 'الإدارة فتحت الفسح للمستودع عشان يعدّل' : 'الإدارة قفلت الفسح', at: new Date().toISOString() });
+  });
+}
+
 /** تصحيح: إرجاع الحالة خطوة واحدة مع سبب. السجل يبقى كاملاً */
 async function correctBack(db, { docId, expectedStatus, reason, user }) {
   const to = PREVIOUS_STATUS[expectedStatus];
@@ -177,11 +225,18 @@ async function correctBack(db, { docId, expectedStatus, reason, user }) {
     const clear = {
       preparing: 'prep_started_at = NULL, preparer_user_id = NULL, preparer_worker_id = NULL',
       prepared: 'prepared_at = NULL, checker_worker_id = NULL, parcels_count = NULL',
-      handed_to_courier: 'handed_over_at = NULL, handed_by_user_id = NULL, courier_id = NULL, delivery_type = NULL'
+      handed_to_courier: 'handed_over_at = NULL, handed_by_user_id = NULL, courier_id = NULL, delivery_type = NULL, delivered_at = NULL',
+      delivered: 'delivered_at = NULL'
     }[expectedStatus];
-    const info = await tx.prepare(`UPDATE documents SET status = ?, ${clear} WHERE id = ? AND status = ?`).run(to, docId, expectedStatus);
+    // كل تصحيح خطوة وحدة بالضبط: "وصل للعميل" ← "مع السواق"، والسواق اللي وصّل ما يرجع لـ"تمت المراجعة" مرة وحدة
+    const where = {
+      delivered: "status = 'handed_to_courier' AND delivery_type = 'driver' AND delivered_at IS NOT NULL",
+      handed_to_courier: "status = 'handed_to_courier' AND (delivery_type IS NULL OR delivery_type != 'driver' OR delivered_at IS NULL)"
+    }[expectedStatus] || 'status = ?';
+    const args = where === 'status = ?' ? [docId, expectedStatus] : [docId];
+    const info = await tx.prepare(`UPDATE documents SET status = ?, ${clear} WHERE id = ? AND ${where}`).run(to, ...args);
     if (info.changes !== 1) throw new WorkflowError('status_changed', STATUS_CHANGED_MESSAGE);
-    await addEvent(tx, { documentId: docId, type: 'correction', from: expectedStatus, to, userId: user.id, text, at: new Date().toISOString() });
+    await addEvent(tx, { documentId: docId, type: 'correction', from: expectedStatus === 'delivered' ? 'handed_to_courier' : expectedStatus, to, userId: user.id, text: expectedStatus === 'delivered' ? `${text} (رجع "مع السواق")` : text, at: new Date().toISOString() });
     // رسالة للعميل عن مرحلة انلغت (ما انرسلت للحين) ما تروح
     await notifications.cancelPending(tx, docId, 'انلغت لأن الإدارة صحّحت حالة الطلب');
     return { to };
@@ -245,6 +300,9 @@ async function listShortages(db, docId) {
 module.exports = {
   NEXT_STEP,
   PREVIOUS_STATUS,
+  correctionStep,
+  confirmDelivery,
+  setUnlocked,
   DELIVERY_TYPES,
   parseParcels,
   STATUS_LABELS,

@@ -1132,4 +1132,6 @@ details + details { margin-top: 2px; }
   body.printing #print-root { display: block !important; }
   #print-root .print-page { display: block; width: 100%; height: auto; margin: 0; break-after: page; page-break-after: always; }
   #print-root .print-page:last-child { break-after: auto; page-break-after: auto; }
+  /* فسح ما انعطى لموظف: حتى طباعة المتصفح (Ctrl+P) ما تطبع الورقة */
+  .viewer-pages.no-print { display: none !important; }
 }

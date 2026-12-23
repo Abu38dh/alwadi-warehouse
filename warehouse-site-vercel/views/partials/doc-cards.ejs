@@ -22,7 +22,7 @@
         { label: 'وصل للمستودع', at: d.received_at, who: '' },
         { label: 'قيد التجهيز', at: d.prep_started_at, who: d.preparer_name || '' },
         { label: 'تمت المراجعة', at: d.prepared_at, who: '' },
-        { label: 'سُلّم للموصل', at: d.handed_over_at, who: d.courier_name || '' }
+        { label: d.delivery_type === 'driver' ? (d.delivered_at ? 'وصل للعميل' : 'مع السواق') : 'سُلّم للموصل', at: d.delivery_type === 'driver' && d.delivered_at ? d.delivered_at : d.handed_over_at, who: d.courier_name || '' }
       ]; %>
       <a class="tl-row" href="/documents/<%= d.id %>">
         <span class="tl-info">
@@ -31,11 +31,12 @@
             <% if (d.customer_name) { %><%= d.customer_name %><% } %><% if (d.customer_number) { %><%= d.customer_name ? ' · ' : '' %>عميل <%= d.customer_number %><% } %><% if (!d.customer_name && !d.customer_number) { %><span class="text-warn">العميل غير معروف</span><% } %>
             <% if (showBranch && d.branch) { %><span class="tl-branch"> · فرع <%= d.branch %></span><% } %>
           </span>
-          <% if (d.problems.length || d.modified_flag || d.has_open_shortage) { %>
+          <% if (d.problems.length || d.modified_flag || d.has_open_shortage || (d.closed && d.unlocked_at)) { %>
             <span class="badges">
               <% if (d.has_open_shortage) { %><span class="badge badge-danger">نقص مفتوح</span><% } %>
               <% if (d.problems.length) { %><span class="badge badge-warn">بيانات ناقصة</span><% } %>
               <% if (d.modified_flag) { %><span class="badge badge-info">تعدّل</span><% } %>
+              <% if (d.closed && d.unlocked_at) { %><span class="badge badge-warn">مفتوح للتعديل</span><% } %>
             </span>
           <% } %>
         </span>

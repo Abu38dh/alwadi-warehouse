@@ -48,7 +48,7 @@ function documentsRouter({ config, db }) {
         : docs.listAll(db, branch, { includeHanded: isAdmin }),
       // المسلّمة ما تنفتح لمسؤول المستودع، بس نقول له إنها انسلّمت (بدل "ما لقيت شيء")
       search && !isAdmin
-        ? docs.search(db, search, { includeHanded: true, branch }).then(list => list.filter(d => d.status === 'handed_to_courier').slice(0, 20))
+        ? docs.search(db, search, { includeHanded: true, branch }).then(list => list.filter(d => d.closed && !d.unlocked_at).slice(0, 20))
         : [],
       docs.latestDocumentId(db, branch)
     ]);
@@ -121,7 +121,9 @@ function documentsRouter({ config, db }) {
       const id = parseId(req.params.id);
       const any = id ? await docs.getDocument(db, id) : null;
       if (any && any.status === 'handed_to_courier' && docs.inUserBranch(req.user, any)) {
-        return res.render('error', { title: 'انسلّم للموصل', message: `${any.title} انسلّم للموصل ${formatWhen(any.handed_over_at)}${any.courier_name ? ` (${any.delivery_type === 'driver' ? 'السواق' : any.delivery_type === 'outgoing' ? 'المخرج' : 'الموصل'}: ${any.courier_name})` : ''}. بعد التسليم يكون عند الإدارة.` });
+        const who = any.courier_name ? ` (${any.delivery_type === 'driver' ? 'السواق' : any.delivery_type === 'outgoing' ? 'المخرج' : 'الموصل'}: ${any.courier_name})` : '';
+        const what = any.delivery_type === 'driver' && any.delivered_at ? `وصل للعميل ${formatWhen(any.delivered_at)}` : `انسلّم ${formatWhen(any.handed_over_at)}`;
+        return res.render('error', { title: 'الفسح مقفول', message: `${any.title} ${what}${who}. الفسح مقفول: للتعديل اطلب من الإدارة تفتحه لك.` });
       }
       return next();
     }
@@ -139,6 +141,7 @@ function documentsRouter({ config, db }) {
     res.render('document', {
       title: doc.title,
       doc,
+      canPrint: canPrint(doc),
       events,
       files,
       attachments: atts,
@@ -149,7 +152,10 @@ function documentsRouter({ config, db }) {
       messageEventLabels: notifications.EVENT_LABELS,
       messageStateLabels: notifications.STATE_LABELS,
       nextStep: workflow.NEXT_STEP[doc.status] || null,
-      previousStatus: workflow.PREVIOUS_STATUS[doc.status] || null,
+      // التصحيح: الإدارة دايماً، والمستودع بس لو الإدارة فتحت له الفسح
+      correctionFrom: workflow.correctionStep(doc),
+      previousStatus: workflow.PREVIOUS_STATUS[workflow.correctionStep(doc)] || null,
+      canCorrect: req.user.role === 'admin' || !!doc.unlocked_at,
       statusLabels: docs.STATUS_LABELS
     });
   });
@@ -169,7 +175,7 @@ function documentsRouter({ config, db }) {
     const checkerName = String(req.body.checker_name_new || '').trim() || String(req.body.checker_name || '').trim();
     const result = await workflow.advance(db, { docId: doc.id, expectedStatus: String(req.body.expected_status || ''), user: req.user, workerName, checkerName, parcels: req.body.parcels_count });
     if (!result.worker) return null;
-    return result.to === 'preparing' ? `بدأ التجهيز — يجهّزه ${result.worker.name}.` : `تمت المراجعة — المشيك ${result.worker.name}.`;
+    return result.to === 'preparing' ? `بدأ التجهيز — يجهّزه ${result.worker.name}. اطبع الفسح الحين وعليه اسمه.` : `تمت المراجعة — المشيك ${result.worker.name}.`;
   }));
 
   // الإدارة تصحح رقم العميل (فسح بياناته ناقصة أو رقم عميله غلط)
@@ -202,12 +208,21 @@ function documentsRouter({ config, db }) {
     return 'تم إقفال النقص.';
   }));
 
-  // تصحيح الحالة: الإدارة فقط
-  router.post('/:id/correct', requireRole('admin'), action(async (req, doc) => {
+  // تصحيح الحالة: الإدارة، أو المستودع لو الإدارة فتحت له الفسح
+  router.post('/:id/correct', action(async (req, doc) => {
+    if (req.user.role !== 'admin' && !doc.unlocked_at) throw new workflow.WorkflowError('locked', 'الفسح مقفول: ما تقدر ترجّعه إلا إذا فتحته لك الإدارة.');
     const expected = String(req.body.expected_status || '');
     const result = await workflow.correctBack(db, { docId: doc.id, expectedStatus: expected, reason: req.body.reason, user: req.user });
     await audit(db, { userId: req.user.id, action: 'document_corrected', details: `#${doc.id}: ${expected} -> ${result.to}`, ip: req.ip });
-    return `تم التصحيح: رجعت الحالة إلى "${docs.STATUS_LABELS[result.to]}".`;
+    return `تم التصحيح: رجعت الحالة إلى "${expected === 'delivered' ? 'مع السواق' : docs.STATUS_LABELS[result.to]}".`;
+  }));
+
+  // الإدارة تفتح الفسح المقفول للمستودع (يرجّعه خطوة ويعدّل) أو تقفله
+  router.post('/:id/unlock', requireRole('admin'), action(async (req, doc) => {
+    const open = req.body.open === '1';
+    await workflow.setUnlocked(db, { docId: doc.id, user: req.user, unlocked: open });
+    await audit(db, { userId: req.user.id, action: open ? 'document_unlocked' : 'document_locked', details: `#${doc.id}`, ip: req.ip });
+    return open ? 'انفتح الفسح للمستودع: يقدر يرجّعه خطوة ويعدّل، وأول ما يكمّله يقفل من جديد.' : 'انقفل الفسح: المستودع ما يقدر يعدّل فيه.';
   }));
 
   /** ملف المستند: آخر نسخة، أو نسخة محددة (?v=2). null إذا لم يوجد أو غير مسموح */
@@ -218,6 +233,8 @@ function documentsRouter({ config, db }) {
   // الكتابة على الورقة تنضاف خطوة بخطوة: بدء التجهيز = اسم المجهّز، تمت المراجعة = المشيك وعدد الطرود،
   // التسليم = المخرج/السواق. والتصحيح لورا يمسح بيانات الخطوة الملغاة، فتختفي من الورقة
   const STAGE_ORDER = { received: 0, preparing: 1, prepared: 2, handed_to_courier: 3 };
+  // الفسح ما ينطبع (ولا يتنزّل) إلا بعد ما ينعطى لموظف (بدء التجهيز)، عشان يطلع اسمه على الورقة
+  const canPrint = (doc) => !!doc && (STAGE_ORDER[doc.status] || 0) >= 1;
   function paperStamp(doc) {
     const stage = doc ? STAGE_ORDER[doc.status] || 0 : 0;
     if (!stage) return null;
@@ -259,7 +276,7 @@ function documentsRouter({ config, db }) {
   router.get('/:id/view', async (req, res, next) => {
     const found = await findFile(req, { withData: false });
     if (!found) return next();
-    res.render('viewer', { title: found.doc.title, doc: found.doc, version: found.file.version, isLatest: found.file.version === found.latestVersion });
+    res.render('viewer', { title: found.doc.title, doc: found.doc, version: found.file.version, isLatest: found.file.version === found.latestVersion, canPrint: canPrint(found.doc), canDownload: canPrint(found.doc) || req.user.role === 'admin' });
   });
 
   // محتوى الملف للعارض (JSON)
@@ -274,6 +291,11 @@ function documentsRouter({ config, db }) {
   router.get('/:id/pdf', async (req, res, next) => {
     const found = await findFile(req);
     if (!found) return next();
+    // الإدارة تنزّل الملف الأصلي متى ما بغت (للأرشيف)، والمستودع بعد ما ينعطى لموظف بس
+    if (!canPrint(found.doc) && req.user.role !== 'admin') {
+      flash(req, 'warn', 'الفسح ما ينطبع ولا يتنزّل إلا بعد ما تعطيه لموظف: اختر اسمه واضغط "بدء التجهيز".');
+      return res.redirect('/documents/' + found.id);
+    }
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `${req.query.download ? 'attachment' : 'inline'}; filename="document-${found.id}-v${found.file.version}.pdf"`,

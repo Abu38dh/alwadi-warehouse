@@ -106,7 +106,7 @@ function browser(base) {
         else if (form.parcels_count === null) delete form.parcels_count;
       }
       // التسليم للموصل يحتاج سند (إجباري): الاختبارات ترفق صورة صغيرة تلقائياً، إلا لو receipt: null
-      if (url === '/handover' && form.receipt !== null) {
+      if ((url === '/handover' || url === '/handover/delivered') && form.receipt !== null) {
         const fd = new FormData();
         for (const [k, v] of Object.entries(form)) {
           if (k === 'receipt') continue;

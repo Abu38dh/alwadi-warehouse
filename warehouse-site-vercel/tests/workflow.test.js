@@ -275,7 +275,8 @@ test('التصحيح: الإدارة فقط، خطوة واحدة للخلف م�
 
     // مسؤول المستودع: ممنوع (والمستند المسلَّم لا يظهر له أصلاً)
     const csrf = await w.store.csrf('/documents');
-    assert.equal((await w.store.postRaw('/documents/1/correct', { _csrf: csrf, expected_status: 'handed_to_courier', reason: 'محاولة' })).status, 403);
+    // الفسح مقفول (سُلّم للمخرج): المستودع ما يشوفه أصلاً ولا يقدر يرجّعه
+    assert.equal((await w.store.postRaw('/documents/1/correct', { _csrf: csrf, expected_status: 'handed_to_courier', reason: 'محاولة' })).status, 404);
     assert.equal(w.doc(1).status, 'handed_to_courier');
 
     // بدون سبب: مرفوض
@@ -336,7 +337,7 @@ test('مسؤول المستودع يشوف المفتوحة فقط: المسلَ
     const handed = await w.store.get('/documents/1');
     assert.equal(handed.status, 200);
     const handedHtml = await handed.text();
-    assert.match(handedHtml, /انسلّم للموصل/);
+    assert.match(handedHtml, /الفسح مقفول/);
     assert.match(handedHtml, /المخرج: موصل/);
     assert.doesNotMatch(handedHtml, /\/documents\/1\/(view|advance|notes)/);
     assert.equal((await w.admin.get('/documents/1')).status, 200);
@@ -494,7 +495,7 @@ test('قاعدة موجودة من المرحلة 1 (فيها بيانات) تت
 
     await (await openDb({ dataDir })).close();
     db = new Database(path.join(dataDir, 'warehouse.sqlite'));
-    assert.deepEqual(db.prepare('SELECT name FROM schema_migrations ORDER BY name').all().map(r => r.name), ['001_init.sql', '002_workflow.sql', '003_workers.sql', '004_notifications.sql', '005_branches.sql', '006_branch_scoping.sql', '007_branch_names.sql', '008_documents_branch.sql', '009_generic_customer_names.sql', '010_attachments.sql', '011_items.sql', '012_file_chunks.sql', '013_engine_commands.sql', '014_checker_delivery.sql', '015_parcels.sql', '016_courier_kind.sql']);
+    assert.deepEqual(db.prepare('SELECT name FROM schema_migrations ORDER BY name').all().map(r => r.name), ['001_init.sql', '002_workflow.sql', '003_workers.sql', '004_notifications.sql', '005_branches.sql', '006_branch_scoping.sql', '007_branch_names.sql', '008_documents_branch.sql', '009_generic_customer_names.sql', '010_attachments.sql', '011_items.sql', '012_file_chunks.sql', '013_engine_commands.sql', '014_checker_delivery.sql', '015_parcels.sql', '016_courier_kind.sql', '017_delivery_lock.sql']);
     assert.ok(db.prepare('PRAGMA table_info(document_events)').all().some(c => c.name === 'ref_event_id'));
     assert.ok(db.prepare('PRAGMA table_info(documents)').all().some(c => c.name === 'preparer_worker_id'));
     assert.equal(db.prepare('SELECT customer_number FROM documents WHERE id = 1').get().customer_number, '3339');
@@ -566,7 +567,7 @@ test('التسليم: لازم نوع التوصيل — المخرج اسمه +
     assert.equal(w.site.db.prepare('SELECT COUNT(*) AS n FROM document_attachments WHERE document_id = 2').get().n, 0);
     const page = await w.admin.html('/documents/2');
     assert.match(page, /السواق: بندر/);
-    assert.match(page, /سُلّم للسواق: بندر/);
+    assert.match(page, /سُلّم للسواق — في الطريق للعميل: بندر/);
     assert.match(await w.admin.html('/documents/1'), /المخرج: ناصر/);
     // نوع غلط
     r = await w.store.postAndFollow('/handover', { doc_ids: 3, courier_name: 'بندر', delivery_type: 'plane', receipt: null }, '/documents/3');
@@ -641,5 +642,110 @@ test('المخرج والسواق: كل اسم بنوعه، وما ينستخد�
     await w.admin.post(`/admin/couriers/${id('سالم')}`, { name: 'سالم', phone: '', active: '1', kind: 'outgoing' }, '/admin/couriers');
     assert.equal(w.site.db.prepare('SELECT kind FROM couriers WHERE name = ?').get('سالم').kind, 'outgoing');
     assert.match(await w.admin.html('/admin/couriers'), /المخرجين والسواقين/);
+  } finally { await w.site.close(); }
+});
+
+test('الفسح ما ينطبع ولا يتنزّل للمستودع إلا بعد ما ينعطى لموظف (بدء التجهيز)', async () => {
+  const w = await world();
+  try {
+    let page = await w.store.html('/documents/1');
+    assert.doesNotMatch(page, /data-print-pdf/);
+    assert.match(page, /الطباعة بعد ما تعطيه لموظف/);
+    let viewer = await w.store.html('/documents/1/view');
+    assert.doesNotMatch(viewer, /data-print-pdf|download=1/);
+    assert.match(viewer, /class="viewer-pages no-print"/);
+    const blocked = await w.store.get('/documents/1/pdf?download=1');
+    assert.equal(blocked.status, 302, 'التنزيل ممنوع قبل ما ينعطى لموظف');
+    assert.match((await w.admin.get('/documents/1/pdf?download=1')).headers.get('content-disposition'), /^attachment/, 'الإدارة تنزّل الأصل للأرشيف');
+    assert.doesNotMatch(await w.admin.html('/documents/1'), /data-print-pdf/, 'ولا الإدارة تطبع قبل');
+
+    const r = await w.store.postAndFollow('/documents/1/advance', { expected_status: 'received', worker_name_new: 'أحمد' }, '/documents/1');
+    assert.match(r.html, /اطبع الفسح الحين وعليه اسمه/);
+    page = await w.store.html('/documents/1');
+    assert.match(page, /data-print-pdf/);
+    viewer = await w.store.html('/documents/1/view');
+    assert.match(viewer, /data-print-pdf/);
+    assert.doesNotMatch(viewer, /no-print/);
+    assert.equal((await w.store.get('/documents/1/pdf?download=1')).status, 200);
+  } finally { await w.site.close(); }
+});
+
+test('السواق: الفسح يبقى "مع السواق" لين صورة الاستلام، وبعدها يقفل ورسالة "تم التوصيل" مع الصورة', async () => {
+  const w = await world({ docs: 2 });
+  try {
+    await w.prepare(1);
+    await w.store.post('/handover', { doc_ids: 1, courier_name: 'بندر', delivery_type: 'driver', receipt: null }, '/documents/1');
+    assert.equal(w.doc(1).status, 'handed_to_courier');
+    assert.equal(w.doc(1).delivered_at, null, 'السواق ما يقفل وقت التسليم');
+    let page = await w.store.html('/documents/1');
+    assert.match(page, /مع السواق/);
+    assert.match(page, /action="\/handover\/delivered"/);
+    assert.match(await w.store.html('/documents'), /\/documents\/1"/, 'يطلع في قائمة المستودع');
+
+    // بدون صورة: ما يقفل
+    let r = await w.store.postAndFollow('/handover/delivered', { doc_id: 1, receipt: null }, '/documents/1');
+    assert.match(r.html, /صوّر الاستلام/);
+    assert.equal(w.doc(1).delivered_at, null);
+
+    await w.store.post('/handover/delivered', { doc_id: 1 }, '/documents/1');
+    assert.ok(w.doc(1).delivered_at, 'انقفل');
+    assert.match(await w.store.html('/documents/1'), /الفسح مقفول: للتعديل اطلب من الإدارة/, 'المستودع ما يشوف المقفول');
+    assert.doesNotMatch(await w.store.html('/documents/1'), /action="\/handover\/delivered"/);
+    const msg = w.site.db.prepare("SELECT * FROM wa_notifications WHERE document_id = 1 AND event_type = 'delivered'").get();
+    assert.ok(msg && msg.attachment_ids, 'رسالة تم التوصيل مع الصورة');
+    assert.match(msg.text, /تم توصيل طلبكم/);
+    assert.match(await w.admin.html('/documents/1'), /وصل للعميل/);
+    // ما ينأكد مرتين
+    r = await w.admin.postAndFollow('/handover/delivered', { doc_id: 1 }, '/documents/1');
+    assert.match(r.html, /مو &#34;مع السواق&#34;|مو "مع السواق"/);
+
+    // المخرج يقفل وقت التسليم
+    await w.prepare(2);
+    await w.store.post('/handover', { doc_ids: 2, courier_name: 'ناصر', delivery_type: 'outgoing' }, '/documents/2');
+    assert.ok(w.doc(2).delivered_at);
+    assert.match(await w.store.html('/documents/2'), /الفسح مقفول/);
+  } finally { await w.site.close(); }
+});
+
+test('الفسح المقفول: المستودع ما يرجّعه إلا إذا فتحته الإدارة، وأول ما يكتمل يقفل من جديد', async () => {
+  const w = await world({ docs: 2 });
+  try {
+    // المستودع ما يرجّع فسح مفتوح بنفسه
+    await w.advance(w.store, 2, 'received');
+    let r = await w.store.postAndFollow('/documents/2/correct', { expected_status: 'preparing', reason: 'غلط' }, '/documents/2');
+    assert.match(r.html, /الفسح مقفول/);
+    assert.equal(w.doc(2).status, 'preparing');
+    assert.doesNotMatch(await w.store.html('/documents/2'), /action="\/documents\/2\/correct"/);
+
+    await w.prepare(1);
+    await w.store.post('/handover', { doc_ids: 1, courier_name: 'بندر', delivery_type: 'driver', receipt: null }, '/documents/1');
+    await w.store.post('/handover/delivered', { doc_id: 1 }, '/documents/1');
+    assert.match(await w.admin.html('/documents/1'), /فتح الفسح للمستودع/);
+    assert.equal((await w.store.post('/documents/1/unlock', { open: '1' }, '/documents')).status, 403, 'المستودع ما يفتح بنفسه');
+
+    // البرنامج أرسل رسالة التوصيل للعميل
+    w.site.db.prepare("UPDATE wa_notifications SET state = 'sent' WHERE document_id = 1").run();
+    await w.admin.post('/documents/1/unlock', { open: '1' }, '/documents/1');
+    assert.ok(w.doc(1).unlocked_at);
+    let page = await w.store.html('/documents/1');
+    assert.match(page, /الإدارة فتحت لك هذا الفسح/);
+    assert.match(page, /name="expected_status" value="delivered"/);
+    // خطوة وحدة: "وصل للعميل" ← "مع السواق"
+    await w.store.post('/documents/1/correct', { expected_status: 'delivered', reason: 'الصورة غلط' }, '/documents/1');
+    assert.equal(w.doc(1).status, 'handed_to_courier');
+    assert.equal(w.doc(1).delivered_at, null);
+    assert.match(await w.store.html('/documents/1'), /رجع من &#34;وصل للعميل&#34; إلى &#34;مع السواق&#34;|رجع من "وصل للعميل" إلى "مع السواق"/);
+    // يكمّله من جديد: يقفل ويرجع مخفي عن المستودع
+    await w.store.post('/handover/delivered', { doc_id: 1 }, '/documents/1');
+    assert.ok(w.doc(1).delivered_at);
+    assert.equal(w.doc(1).unlocked_at, null, 'انقفل من جديد');
+    assert.match(await w.store.html('/documents/1'), /الفسح مقفول/);
+    assert.equal(w.site.db.prepare("SELECT COUNT(*) AS n FROM wa_notifications WHERE document_id = 1 AND event_type = 'delivered'").get().n, 1, 'رسالة التوصيل ما تتكرر للعميل');
+
+    // الإدارة تفتح وتقفل
+    await w.admin.post('/documents/1/unlock', { open: '1' }, '/documents/1');
+    await w.admin.post('/documents/1/unlock', { open: '0' }, '/documents/1');
+    assert.equal(w.doc(1).unlocked_at, null);
+    assert.ok(w.site.db.prepare("SELECT 1 AS x FROM audit_log WHERE action = 'document_unlocked'").get());
   } finally { await w.site.close(); }
 });

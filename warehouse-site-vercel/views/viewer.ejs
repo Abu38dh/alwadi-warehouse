@@ -13,6 +13,9 @@
     print: '/documents/' + doc.id + '/pdf-data?v=' + version,
     version: isLatest ? null : version
   };
+  // فسح ما انعطى لموظف للحين: يتشاف بس، بدون طباعة ولا تنزيل
+  var printBlocked = !locals.viewer && locals.canPrint === false;
+  if (printBlocked) { v.print = null; if (!locals.canDownload) v.download = null; }
 %>
 <%- include('partials/head', { nav: locals.nav || 'documents' }) %>
 
@@ -29,8 +32,11 @@
   </div>
 </div>
 
+<% if (printBlocked) { %>
+  <div class="alert alert-info alert-block print-blocked"><div class="alert-row"><%- icon('printer') %><span>الفسح ما ينطبع إلا بعد ما تعطيه لموظف: ارجع للفسح، اختر اسمه واضغط "بدء التجهيز"، وتطلع الورقة وعليها اسمه.</span></div></div>
+<% } %>
 <div class="viewer-status" id="viewer-status" role="status">جاري تحميل الملف...</div>
-<div class="viewer-pages" id="viewer-pages" data-src="<%= v.src %>"></div>
+<div class="viewer-pages<%= printBlocked ? ' no-print' : '' %>" id="viewer-pages" data-src="<%= v.src %>"></div>
 
 <script type="module" src="/static/js/viewer.js?v=<%= assetVersion %>"></script>
 <%- include('partials/foot') %>
