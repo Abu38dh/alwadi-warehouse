@@ -1030,8 +1030,8 @@ details + details { margin-top: 2px; }
 .attach-pdf { display: flex; height: 100%; align-items: center; justify-content: center; gap: 4px; font-weight: 600; color: var(--danger); }
 .attach-pdf .icon { width: 18px; height: 18px; }
 
-/* مراحل الفسح: لون واحد هادي — المكتمل غامق، الخطوة الجاية بإطار ذهبي، والباقي رمادي فاتح (القائمة وصفحة الفسح) */
-.tl-step, .step { --sc: #3b4556; --sbg: #fbf5e6; }
+/* مراحل الفسح: لون واحد هادي — المكتمل أخضر، الخطوة الجاية بإطار ذهبي، والباقي رمادي فاتح (القائمة وصفحة الفسح) */
+.tl-step, .step { --sc: var(--success); --sbg: #fbf5e6; }
 .tl-step:not(:last-child)::after { background: #e9e4da; }
 .tl-done .tl-dot, .step-done .step-dot { background: var(--sc); border-color: var(--sc); color: #fff; }
 .tl-done:not(:last-child)::after, .step-done:not(:last-child)::after { background: var(--sc); opacity: 0.35; }
