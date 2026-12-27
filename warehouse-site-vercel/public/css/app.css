@@ -998,7 +998,9 @@ details + details { margin-top: 2px; }
   .tl-dot .icon { width: 15px; height: 15px; }
   .tl-step:not(:last-child)::after { top: 13px; inset-inline-start: calc(50% + 17px); inset-inline-end: calc(-50% + 17px); }
   .tl-label { font-size: 0.82rem; }
-  .tl-time, .tl-who { font-size: 0.76rem; }
+  .tl { column-gap: 6px; }
+  .tl-time { font-size: 0.7rem; white-space: normal; line-height: 1.25; }
+  .tl-who { font-size: 0.76rem; }
   .tl-info { flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; }
   .tl-info .badges { flex-basis: 100%; margin-top: 0; }
 }
