@@ -986,7 +986,7 @@ details + details { margin-top: 2px; }
 .tl-dot .icon { width: 18px; height: 18px; }
 .tl-done .tl-dot { background: var(--success); border-color: var(--success); color: #fff; }
 .tl-next .tl-dot { background: #fff; border-color: var(--navy-3); box-shadow: 0 0 0 3px rgba(217, 180, 95, 0.25); }
-.tl-label { font-size: 1rem; font-weight: 700; color: var(--text); line-height: 1.3; }
+.tl-label { font-size: 0.95rem; font-weight: 600; color: var(--text); line-height: 1.3; }
 .tl-todo .tl-label { color: var(--muted); font-weight: 600; }
 .tl-next .tl-label { color: var(--navy-3); }
 .tl-time { font-size: 0.88rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -1028,23 +1028,15 @@ details + details { margin-top: 2px; }
 .attach-pdf { display: flex; height: 100%; align-items: center; justify-content: center; gap: 4px; font-weight: 600; color: var(--danger); }
 .attach-pdf .icon { width: 18px; height: 18px; }
 
-/* مراحل الفسح: كل مرحلة بلونها (نفس ألوان المراحل في الموقع) — في القائمة وفي صفحة الفسح */
-.st-received { --sc: var(--received); --sbg: var(--received-bg); }
-.st-preparing { --sc: var(--preparing); --sbg: var(--preparing-bg); }
-.st-prepared { --sc: var(--prepared); --sbg: var(--prepared-bg); }
-.st-handed_to_courier { --sc: var(--handed); --sbg: var(--handed-bg); }
-/* السواق: "وصل للعميل" (صورة الاستلام) بلون خاص غير "سُلّم للسواق" */
-.st-delivered { --sc: #7a3fc2; --sbg: #f3ecfc; }
-/* التسليم: المخرج غير السواق (والرمادي بس قبل ما يتحدد النوع) */
-.st-outgoing { --sc: #0e7490; --sbg: #e3f3f8; }
-.st-driver { --sc: #be185d; --sbg: #fce8f1; }
-.tl-done .tl-dot, .step-done .step-dot { background: var(--sc); border-color: var(--sc); color: #fff; }
-.tl-done:not(:last-child)::after, .step-done:not(:last-child)::after { background: var(--sc); opacity: 0.55; }
-.tl-done .tl-label, .step-done .step-label { color: var(--sc); }
-.tl-next .tl-dot, .step-next .step-dot { background: var(--sbg); border-color: var(--sc); color: var(--sc); box-shadow: 0 0 0 3px var(--sbg); }
-.tl-next .tl-label, .step-next .step-label, .step-next .step-time { color: var(--sc); }
-.tl-todo .tl-dot, .step-todo .step-dot { background: #fff; border-color: #e4ded2; color: var(--muted); }
+/* مراحل الفسح: لون واحد هادي — المكتمل غامق، الخطوة الجاية بإطار ذهبي، والباقي رمادي فاتح (القائمة وصفحة الفسح) */
+.tl-step, .step { --sc: #3b4556; --sbg: #fbf5e6; }
 .tl-step:not(:last-child)::after { background: #e9e4da; }
+.tl-done .tl-dot, .step-done .step-dot { background: var(--sc); border-color: var(--sc); color: #fff; }
+.tl-done:not(:last-child)::after, .step-done:not(:last-child)::after { background: var(--sc); opacity: 0.35; }
+.tl-done .tl-label, .step-done .step-label { color: var(--text); }
+.tl-next .tl-dot, .step-next .step-dot { background: #fff; border-color: var(--gold); color: var(--navy-3); box-shadow: 0 0 0 3px var(--sbg); }
+.tl-next .tl-label, .step-next .step-label, .step-next .step-time { color: var(--navy-3); }
+.tl-todo .tl-dot, .step-todo .step-dot { background: #fff; border-color: #e4ded2; color: var(--muted); }
 .tl-who { color: var(--text-2); }
 .tl-row:hover { border-color: var(--gold); box-shadow: 0 4px 14px rgba(46, 52, 64, 0.08); }
 
