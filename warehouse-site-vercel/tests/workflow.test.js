@@ -771,6 +771,9 @@ test('قائمة الفسوحات: الأحدث فوق، وكل فسح له 5 م
     const outRow = (await w.admin.html('/documents')).split('class="tl-row"').find(r => r.includes('href="/documents/1"'));
     assert.equal((outRow.match(/class="tl-step /g) || []).length, 4, 'المخرج 4 مراحل');
     assert.match(outRow, /سُلّم للمخرج/);
+    w.site.db.prepare("INSERT INTO workers (name, created_at) VALUES ('فهد', '2026-12-01T08:00:00.000Z')").run();
+    w.site.db.prepare("UPDATE documents SET checker_worker_id = (SELECT id FROM workers WHERE name = 'فهد') WHERE id = 1").run();
+    assert.match((await w.admin.html('/documents')).split('class="tl-row"').find(r => r.includes('href="/documents/1"')), /تمت المراجعة<\/span>[\s\S]*?class="tl-who">فهد</, 'اسم المشيك تحت "تمت المراجعة"');
     assert.doesNotMatch(outRow, /وصل للعميل/);
     assert.doesNotMatch(await w.admin.html('/documents/1'), /وصل للعميل/);
   } finally { await w.site.close(); }
