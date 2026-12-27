@@ -71,7 +71,7 @@
             <span class="step-body">
               <span class="step-label"><%= s.label %></span>
               <% if (state === 'done') { %>
-                <span class="step-time"><%= formatWhen(s.at) %></span>
+                <span class="step-time"><%= formatStep(s.at) %></span>
                 <% if (s.who) { %><span class="step-who"><%= s.who %></span><% } %>
               <% } else if (state === 'next') { %>
                 <span class="step-time">الخطوة التالية</span>
