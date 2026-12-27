@@ -766,5 +766,12 @@ test('قائمة الفسوحات: الأحدث فوق، وكل فسح له 5 م
         assert.match(row, /وصل للعميل/);
       }
     }
+    // المخرج: ينتهي عند التسليم، ما له "وصل للعميل"
+    w.site.db.prepare("UPDATE documents SET status = 'handed_to_courier', handed_over_at = received_at, delivered_at = received_at, delivery_type = 'outgoing' WHERE id = 1").run();
+    const outRow = (await w.admin.html('/documents')).split('class="tl-row"').find(r => r.includes('href="/documents/1"'));
+    assert.equal((outRow.match(/class="tl-step /g) || []).length, 4, 'المخرج 4 مراحل');
+    assert.match(outRow, /سُلّم للمخرج/);
+    assert.doesNotMatch(outRow, /وصل للعميل/);
+    assert.doesNotMatch(await w.admin.html('/documents/1'), /وصل للعميل/);
   } finally { await w.site.close(); }
 });

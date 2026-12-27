@@ -14,19 +14,19 @@
 <% } else { %>
 
   <%# كل فسح في سطره، ومعه مراحله الأربع والوقت تحت كل مرحلة (نفس الشكل في الكمبيوتر والجوال) %>
-  <%# كل فسح 5 مراحل دايم (آخرها "وصل للعميل" بلون مختلف) عشان الأسطر تبقى تحت بعض %>
+  <%# 5 أعمدة دايم عشان الأسطر تبقى تحت بعض. "وصل للعميل" للسواق بس (صورة الاستلام)؛ المخرج ينتهي عند التسليم ويبقى عموده الخامس فاضي %>
   <div class="tl-list">
     <% documents.forEach(function (d) { %>
       <% var isDriver = d.delivery_type === 'driver'; %>
       <% var ORDER = ['received', 'preparing', 'prepared', 'handed_to_courier', 'delivered']; %>
-      <% var cur = ORDER.indexOf(d.status); if (d.status === 'handed_to_courier' && d.delivered_at) cur = 4; %>
+      <% var cur = ORDER.indexOf(d.status); if (isDriver && d.delivered_at) cur = 4; %>
       <% var steps = [
         { label: 'وصل للمستودع', at: d.received_at, who: '' },
         { label: 'قيد التجهيز', at: d.prep_started_at, who: d.preparer_name || '' },
         { label: 'تمت المراجعة', at: d.prepared_at, who: '' },
         { label: isDriver ? 'سُلّم للسواق' : (d.delivery_type === 'outgoing' ? 'سُلّم للمخرج' : 'سُلّم للموصل'), at: d.handed_over_at, who: d.courier_name || '' }
       ]; %>
-      <% steps.push({ label: 'وصل للعميل', at: d.delivered_at, who: '' }); %>
+      <% if (d.delivery_type !== 'outgoing') steps.push({ label: 'وصل للعميل', at: d.delivered_at, who: '' }); %>
       <a class="tl-row" href="/documents/<%= d.id %>">
         <span class="tl-info">
           <span class="tl-title"><%= d.title %></span>
