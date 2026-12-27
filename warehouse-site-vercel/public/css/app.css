@@ -1035,6 +1035,9 @@ details + details { margin-top: 2px; }
 .st-handed_to_courier { --sc: var(--handed); --sbg: var(--handed-bg); }
 /* السواق: "وصل للعميل" (صورة الاستلام) بلون خاص غير "سُلّم للسواق" */
 .st-delivered { --sc: #7a3fc2; --sbg: #f3ecfc; }
+/* التسليم: المخرج غير السواق (والرمادي بس قبل ما يتحدد النوع) */
+.st-outgoing { --sc: #0e7490; --sbg: #e3f3f8; }
+.st-driver { --sc: #be185d; --sbg: #fce8f1; }
 .tl-done .tl-dot, .step-done .step-dot { background: var(--sc); border-color: var(--sc); color: #fff; }
 .tl-done:not(:last-child)::after, .step-done:not(:last-child)::after { background: var(--sc); opacity: 0.55; }
 .tl-done .tl-label, .step-done .step-label { color: var(--sc); }

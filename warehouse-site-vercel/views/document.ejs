@@ -66,7 +66,7 @@
       <ol class="stepper<%= steps.length > 4 ? ' stepper-5' : '' %>">
         <% steps.forEach(function (s, i) { %>
           <% var state = i <= currentIndex ? 'done' : (i === currentIndex + 1 ? 'next' : 'todo'); %>
-          <li class="step step-<%= state %> st-<%= stepOrder[i] %>">
+          <li class="step step-<%= state %> st-<%= stepOrder[i] %><%= i === 3 && doc.delivery_type ? ' st-' + doc.delivery_type : '' %>">
             <span class="step-dot"><%- state === 'done' ? icon('check') : (i + 1) %></span>
             <span class="step-body">
               <span class="step-label"><%= s.label %></span>

@@ -46,7 +46,7 @@
         <ol class="tl tl-5" aria-label="مراحل <%= d.title %>">
           <% steps.forEach(function (st, i) { %>
             <% var state = i <= cur ? 'done' : (i === cur + 1 ? 'next' : 'todo'); %>
-            <li class="tl-step tl-<%= state %> st-<%= ORDER[i] %>">
+            <li class="tl-step tl-<%= state %> st-<%= ORDER[i] %><%= i === 3 && d.delivery_type ? ' st-' + d.delivery_type : '' %>">
               <span class="tl-dot"><% if (state === 'done') { %><%- icon('check') %><% } %></span>
               <span class="tl-label"><%= st.label %></span>
               <% if (state === 'done' && st.at) { %><span class="tl-time"><%= formatStep(st.at, now) %></span><% } %>
