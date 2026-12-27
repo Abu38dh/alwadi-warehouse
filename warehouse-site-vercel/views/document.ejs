@@ -50,17 +50,17 @@
 <div class="detail-grid">
   <div class="detail-main">
     <%# ---------- مراحل الفسح: وين وصل ومين سوّى كل خطوة ---------- %>
-    <% var stepOrder = ['received', 'preparing', 'prepared', 'handed_to_courier']; %>
-    <% var currentIndex = stepOrder.indexOf(doc.status); %>
+    <% var stepOrder = ['received', 'preparing', 'prepared', 'handed_to_courier', 'delivered']; %>
+    <% var currentIndex = stepOrder.indexOf(doc.status); if (doc.status === 'handed_to_courier' && doc.delivered_at) currentIndex = 4; %>
     <% var isDriver = doc.delivery_type === 'driver'; %>
     <% var steps = [
       { label: 'وصل للمستودع', at: doc.received_at, who: '' },
       { label: 'قيد التجهيز', at: doc.prep_started_at, who: doc.preparer_name ? ('يجهّزه: ' + doc.preparer_name) : '' },
       { label: 'تمت المراجعة', at: doc.prepared_at, who: doc.checker_name ? ('المشيك: ' + doc.checker_name) : '' },
-      { label: isDriver ? 'سُلّم للسواق' : 'سُلّم للموصل', at: doc.handed_over_at, who: doc.courier_name ? ((isDriver ? 'السواق: ' : doc.delivery_type === 'outgoing' ? 'المخرج: ' : 'الموصل: ') + doc.courier_name) : '' }
+      { label: isDriver ? 'سُلّم للسواق' : (doc.delivery_type === 'outgoing' ? 'سُلّم للمخرج' : 'سُلّم للموصل'), at: doc.handed_over_at, who: doc.courier_name ? ((isDriver ? 'السواق: ' : doc.delivery_type === 'outgoing' ? 'المخرج: ' : 'الموصل: ') + doc.courier_name) : '' }
     ]; %>
-    <%# السواق: خطوة زيادة "وصل للعميل" (صورة الاستلام) — والفسح يقفل بعدها %>
-    <% if (isDriver) { steps.push({ label: 'وصل للعميل', at: doc.delivered_at, who: '' }); stepOrder = stepOrder.concat(['delivered']); if (doc.delivered_at) currentIndex = 4; } %>
+    <%# الخطوة الخامسة "وصل للعميل": المخرج تكتمل مع السند، والسواق مع صورة الاستلام — والفسح يقفل بعدها %>
+    <% steps.push({ label: 'وصل للعميل', at: doc.delivered_at, who: '' }); %>
     <section class="card step-card">
       <div class="card-title"><span class="card-icon"><%- icon('activity') %></span><h2>وين وصل الفسح؟</h2></div>
       <ol class="stepper<%= steps.length > 4 ? ' stepper-5' : '' %>">

@@ -305,7 +305,7 @@ async function listByStatus(db, status, branch = null) {
     return (await db.prepare(`${DOC_SELECT} WHERE d.status = ?${b.sql} ORDER BY d.handed_over_at DESC, d.id DESC LIMIT 200`).all(status, ...b.params)).map(present);
   }
   // المفتوحة: الأقدم أولاً — اللي وصل أول يتجهز أول
-  return (await db.prepare(`${DOC_SELECT} WHERE d.status = ?${b.sql} ORDER BY d.received_at ASC, d.id ASC LIMIT 500`).all(status, ...b.params)).map(present);
+  return (await db.prepare(`${DOC_SELECT} WHERE d.status = ?${b.sql} ORDER BY d.received_at DESC, d.id DESC LIMIT 500`).all(status, ...b.params)).map(present);
 }
 
 /**
@@ -315,7 +315,7 @@ async function listByStatus(db, status, branch = null) {
 async function listAll(db, branch = null, { includeHanded = false } = {}) {
   const b = branchWhere(branch);
   // المفتوحة = اللي ما اكتمل (ومعها "مع السواق") + المقفول اللي فتحته الإدارة للمستودع
-  const open = (await db.prepare(`${DOC_SELECT} WHERE ${ACTIVE_SQL}${b.sql} ORDER BY d.received_at ASC, d.id ASC LIMIT 500`).all(...b.params)).map(present);
+  const open = (await db.prepare(`${DOC_SELECT} WHERE ${ACTIVE_SQL}${b.sql} ORDER BY d.received_at DESC, d.id DESC LIMIT 500`).all(...b.params)).map(present);
   if (!includeHanded) return open;
   const handed = (await db.prepare(`${DOC_SELECT} WHERE NOT ${ACTIVE_SQL}${b.sql} ORDER BY d.handed_over_at DESC, d.id DESC LIMIT 100`).all(...b.params)).map(present);
   return open.concat(handed);

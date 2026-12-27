@@ -749,3 +749,22 @@ test('الفسح المقفول: المستودع ما يرجّعه إلا إذ�
     assert.ok(w.site.db.prepare("SELECT 1 AS x FROM audit_log WHERE action = 'document_unlocked'").get());
   } finally { await w.site.close(); }
 });
+
+test('قائمة الفسوحات: الأحدث فوق، وكل فسح له 5 مراحل (آخرها "وصل للعميل")', async () => {
+  const w = await world({ docs: 3 });
+  try {
+    w.site.db.prepare("UPDATE documents SET received_at = ? WHERE id = ?").run('2026-12-01T08:00:00.000Z', 1);
+    w.site.db.prepare("UPDATE documents SET received_at = ? WHERE id = ?").run('2026-12-03T08:00:00.000Z', 2);
+    w.site.db.prepare("UPDATE documents SET received_at = ? WHERE id = ?").run('2026-12-02T08:00:00.000Z', 3);
+    for (const b of [w.admin, w.store]) {
+      const page = await b.html('/documents');
+      const order = [...page.matchAll(/class="tl-row" href="\/documents\/(\d+)"/g)].map(m => m[1]);
+      assert.deepEqual(order, ['2', '3', '1'], 'الأحدث وصولاً أول');
+      const rows = page.split('class="tl-row"').slice(1);
+      for (const row of rows) {
+        assert.equal((row.match(/class="tl-step /g) || []).length, 5, 'كل سطر 5 مراحل');
+        assert.match(row, /وصل للعميل/);
+      }
+    }
+  } finally { await w.site.close(); }
+});
