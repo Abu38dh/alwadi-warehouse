@@ -40,16 +40,13 @@ function documentsRouter({ config, db }) {
     const status = search ? '' : 'all';
     const known = await docs.knownBranches(db);
     const branch = viewBranch(req, known);
-    const isAdmin = req.user.role === 'admin';
     const [counts, documents, handedMatches, latestId] = await Promise.all([
       docs.countsByStatus(db, branch),
       search
-        ? docs.search(db, search, { includeHanded: isAdmin, branch })
-        : docs.listAll(db, branch, { includeHanded: isAdmin }),
-      // المسلّمة ما تنفتح لمسؤول المستودع، بس نقول له إنها انسلّمت (بدل "ما لقيت شيء")
-      search && !isAdmin
-        ? docs.search(db, search, { includeHanded: true, branch }).then(list => list.filter(d => d.closed && !d.unlocked_at).slice(0, 20))
-        : [],
+        ? docs.search(db, search, { includeHanded: true, branch })
+        : docs.listAll(db, branch, { includeHanded: true }),
+      // المقفولة تبقى ظاهرة للمستودع بعد (للعرض بس، بدون تعديل)
+      [],
       docs.latestDocumentId(db, branch)
     ]);
     return {
@@ -87,6 +84,11 @@ function documentsRouter({ config, db }) {
     return async (req, res, next) => {
       const doc = await visibleDoc(req);
       if (!doc) return next();
+      // المقفول للعرض بس عند المستودع: أي تعديل يحتاج الإدارة تفتحه
+      if (req.user.role !== 'admin' && doc.closed && !doc.unlocked_at) {
+        flash(req, 'danger', 'الفسح مقفول: للتعديل اطلب من الإدارة تفتحه لك.');
+        return res.redirect(`/documents/${doc.id}`);
+      }
       try {
         const message = await handler(req, doc);
         if (message) flash(req, 'success', message);

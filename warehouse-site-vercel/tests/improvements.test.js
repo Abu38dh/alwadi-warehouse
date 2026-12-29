@@ -49,7 +49,7 @@ test('الإدارة تصحح رقم العميل في فسح بياناته ن�
   } finally { await w.site.close(); }
 });
 
-test('مسؤول المستودع: البحث يقول له إن الفسح انسلّم بدل "ما لقيت شيء"', async () => {
+test('مسؤول المستودع: يلقى الفسح المقفول في البحث ويفتحه', async () => {
   const w = await world();
   try {
     const { json } = await w.send(fakePdf('handed'), { customer_number: '4242', customer_name: 'شركة الأمل' });
@@ -59,11 +59,9 @@ test('مسؤول المستودع: البحث يقول له إن الفسح ان
     await w.store.post('/handover', { doc_ids: id, courier_name: 'ناصر' }, `/documents/${id}`);
 
     const res = await w.store.html('/documents?q=4242');
-    assert.match(res, /سُلّم للموصل \(1\)/);
-    assert.match(res, /للمخرج ناصر/);
-    assert.match(res, /جهّزه سالم/);
-    assert.match(res, /ما لقيت شيء مفتوح/);
-    assert.doesNotMatch(res, new RegExp(`href="/documents/${id}"`), 'بدون رابط يفتح تفاصيله');
+    // المقفول يطلع له عادي في النتائج ويفتحه (للعرض)
+    assert.match(res, new RegExp(`href="/documents/${id}"`));
+    assert.doesNotMatch(res, /ما لقيت شيء/);
     // الإدارة تلقاه عادي في النتائج
     const adminRes = await w.admin.html('/documents?q=4242');
     assert.match(adminRes, new RegExp(`href="/documents/${id}"`));

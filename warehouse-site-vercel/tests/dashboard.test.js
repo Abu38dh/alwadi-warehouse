@@ -87,7 +87,7 @@ test('البحث: برقم الفسح، اسم العميل أو رقمه، وا
     assert.match(await q(w.admin, 'لا يوجد شيء'), /ما لقيت شيء/);
     assert.match(await q(w.admin, '%'), /ما لقيت شيء/, 'رموز البحث تُعامل كنص');
 
-    assert.deepEqual(found(await q(w.store, 'مؤسسة')), [2], 'المسؤول ما يشوف المسلّم');
+    assert.deepEqual(found(await q(w.store, 'مؤسسة')), [1, 2], 'المسؤول يشوف المقفول بعد');
     assert.doesNotMatch(await q(w.admin, 'مؤسسة'), /id="live-status"/, 'نتائج البحث ما تتحدث لحالها');
   } finally { await w.site.close(); }
 });

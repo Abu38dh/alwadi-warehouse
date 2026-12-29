@@ -433,15 +433,11 @@ async function getDocument(db, id) {
   return present(await db.prepare(`${DOC_SELECT} WHERE d.id = ?`).get(id));
 }
 
-/**
- * مسؤول المستودع يشوف المستندات المفتوحة فقط، ومن فرعه فقط (إذا حسابه مربوط بفرع).
- * المسلّمة للموصل للإدارة.
- */
+/** مسؤول المستودع يشوف فسوحات فرعه (إذا حسابه مربوط بفرع)، المفتوحة والمقفولة */
 function canView(user, doc) {
   if (!user || !doc) return false;
   if (user.role === 'admin') return true;
-  // المقفول ما يشوفه المستودع إلا إذا فتحته الإدارة
-  if (isClosed(doc) && !doc.unlocked_at) return false;
+  // المقفول يشوفه المستودع بعد (للعرض بس) — التعديل يحتاج الإدارة تفتحه
   return inUserBranch(user, doc);
 }
 

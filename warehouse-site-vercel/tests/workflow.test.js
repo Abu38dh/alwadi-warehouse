@@ -276,7 +276,9 @@ test('التصحيح: الإدارة فقط، خطوة واحدة للخلف م�
     // مسؤول المستودع: ممنوع (والمستند المسلَّم لا يظهر له أصلاً)
     const csrf = await w.store.csrf('/documents');
     // الفسح مقفول (سُلّم للمخرج): المستودع ما يشوفه أصلاً ولا يقدر يرجّعه
-    assert.equal((await w.store.postRaw('/documents/1/correct', { _csrf: csrf, expected_status: 'handed_to_courier', reason: 'محاولة' })).status, 404);
+    const tried = await w.store.postRaw('/documents/1/correct', { _csrf: csrf, expected_status: 'handed_to_courier', reason: 'محاولة' });
+    assert.equal(tried.status, 302);
+    assert.equal(tried.headers.get('location'), '/documents/1');
     assert.equal(w.doc(1).status, 'handed_to_courier');
 
     // بدون سبب: مرفوض
@@ -329,8 +331,9 @@ test('مسؤول المستودع يشوف المفتوحة فقط: المسلَ
     await w.prepare(1);
     await w.store.post('/handover', { courier_id: courierId, doc_ids: [1] }, '/documents');
 
+    // المقفول يبقى ظاهر للمستودع (عرض وطباعة) بس بدون تعديل
     for (const url of ['/documents/1/view', '/documents/1/pdf', '/documents/1/pdf-data']) {
-      assert.equal((await w.store.get(url)).status, 404, `${url} للمسؤول`);
+      assert.equal((await w.store.get(url)).status, 200, `${url} للمسؤول`);
       assert.equal((await w.admin.get(url)).status, 200, `${url} للإدارة`);
     }
     // صفحة الفسح: ما تختفي بدون سبب — تقول له إنه انسلّم، بدون أي إجراء ولا ملف
@@ -339,15 +342,15 @@ test('مسؤول المستودع يشوف المفتوحة فقط: المسلَ
     const handedHtml = await handed.text();
     assert.match(handedHtml, /الفسح مقفول/);
     assert.match(handedHtml, /المخرج: موصل/);
-    assert.doesNotMatch(handedHtml, /\/documents\/1\/(view|advance|notes)/);
+    assert.doesNotMatch(handedHtml, /\/documents\/1\/(advance|notes|correct)/);
     assert.equal((await w.admin.get('/documents/1')).status, 200);
     // لا ملاحظة ولا إجراء على مستند مسلَّم من حساب المسؤول
     const csrf = await w.store.csrf('/documents');
-    assert.equal((await w.store.postRaw('/documents/1/notes', { _csrf: csrf, kind: 'note', text: 'محاولة' })).status, 404);
+    assert.equal((await w.store.postRaw('/documents/1/notes', { _csrf: csrf, kind: 'note', text: 'محاولة' })).status, 302);
+    assert.equal(w.site.db.prepare("SELECT COUNT(*) n FROM document_events WHERE document_id = 1 AND type = 'note'").get().n, 0, 'ما انضافت ملاحظة على المقفول');
 
     const storeList = await w.store.html('/documents?status=handed_to_courier');
-    assert.doesNotMatch(storeList, /href="\/documents\/1"/, 'المسلّم ما يطلع للمسؤول');
-    assert.doesNotMatch(storeList, /href="\/documents\/1"/);
+    assert.match(storeList, /href="\/documents\/1"/, 'المقفول يبقى ظاهر للمسؤول');
     const adminList = await w.admin.html('/documents?status=handed_to_courier');
     assert.match(adminList, /tl-done[\s\S]*سُلّم للموصل/, 'المسلّم يطلع للإدارة ومراحله كلها خلصت');
     assert.match(adminList, /href="\/documents\/1"/);
@@ -689,7 +692,7 @@ test('السواق: الفسح يبقى "مع السواق" لين صورة ال
 
     await w.store.post('/handover/delivered', { doc_id: 1 }, '/documents/1');
     assert.ok(w.doc(1).delivered_at, 'انقفل');
-    assert.match(await w.store.html('/documents/1'), /الفسح مقفول: للتعديل اطلب من الإدارة/, 'المستودع ما يشوف المقفول');
+    assert.match(await w.store.html('/documents/1'), /الفسح مقفول: للتعديل اطلب من الإدارة/, 'المستودع يشوف المقفول بس ما يعدّل');
     assert.doesNotMatch(await w.store.html('/documents/1'), /action="\/handover\/delivered"/);
     const msg = w.site.db.prepare("SELECT * FROM wa_notifications WHERE document_id = 1 AND event_type = 'delivered'").get();
     assert.ok(msg && msg.attachment_ids, 'رسالة تم التوصيل مع الصورة');

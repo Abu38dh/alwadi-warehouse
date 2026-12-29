@@ -93,6 +93,8 @@
           <button type="submit" class="btn <%= doc.unlocked_at ? 'btn-ghost' : 'btn-primary' %>"><%- icon(doc.unlocked_at ? 'check' : 'undo') %> <%= doc.unlocked_at ? 'قفل الفسح' : 'فتح الفسح للمستودع' %></button>
         </form>
       </section>
+    <% } else if (doc.closed && !doc.unlocked_at) { %>
+      <div class="alert alert-info alert-block"><div class="alert-row"><%- icon('check') %><span>الفسح مقفول: للتعديل اطلب من الإدارة تفتحه لك.</span></div></div>
     <% } else if (doc.closed && doc.unlocked_at) { %>
       <div class="alert alert-warn alert-block"><div class="alert-row"><%- icon('undo') %><span>الإدارة فتحت لك هذا الفسح: تقدر ترجّعه خطوة (تحت "تصحيح") وتعدّل، وأول ما تكمّله يقفل من جديد.</span></div></div>
     <% } %>
@@ -240,6 +242,7 @@
     <% } %>
 
     <%# ---------- ملاحظة / نقص ---------- %>
+    <% if (!(doc.closed && !doc.unlocked_at && user.role !== 'admin')) { %>
     <section class="card">
       <div class="card-title"><span class="card-icon"><%- icon('message') %></span><h2>ملاحظة أو نقص</h2></div>
       <form method="post" action="/documents/<%= doc.id %>/notes" class="form form-tight" data-once>
@@ -252,6 +255,7 @@
         </div>
       </form>
     </section>
+    <% } %>
   </div>
 
   <div class="detail-side">
