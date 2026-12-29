@@ -43,14 +43,20 @@ function adminRouter({ config, db, engine = null }) {
   // ---------- المستخدمون ----------
 
   router.get('/users', async (req, res) => {
-    res.render('admin-users', { title: 'حسابات الدخول', users: await people.listUsers(db, { excludeUsername: config.superadminUsername }), roleLabels: auth.ROLE_LABELS, branchNames: await docs.knownBranches(db) });
+    // لو فشل الإنشاء: النموذج يرجع مفتوح وفيه اللي انكتب (إلا كلمة المرور)
+    const draft = (req.session && req.session.newUserDraft) || null;
+    if (draft) delete req.session.newUserDraft;
+    res.render('admin-users', { title: 'حسابات الدخول', users: await people.listUsers(db, { excludeUsername: config.superadminUsername }), roleLabels: auth.ROLE_LABELS, branchNames: await docs.knownBranches(db), draft });
   });
 
   router.post('/users', action('/admin/users', async (req) => {
+    const pick = (k) => String(req.body[k] || '').slice(0, 80);
+    if (req.session) req.session.newUserDraft = { full_name: pick('full_name'), username: pick('username'), role: pick('role'), branch: pick('branch') };
     if (String(req.body.password || '') !== String(req.body.password2 || '')) throw new people.PeopleError('كلمتا المرور غير متطابقتين.');
     const id = await people.createUser(db, config, { username: req.body.username, fullName: req.body.full_name, role: req.body.role, password: req.body.password, branch: req.body.branch });
+    if (req.session) delete req.session.newUserDraft;
     await audit(db, { userId: req.user.id, action: 'user_created', details: `#${id} ${String(req.body.username).trim()} (${req.body.role})`, ip: req.ip });
-    return 'تم إنشاء الحساب.';
+    return `تم إنشاء الحساب. يدخل باسم المستخدم "${String(req.body.username).trim()}" وكلمة المرور اللي كتبتها.`;
   }));
 
   router.post('/users/:id', action('/admin/users', async (req) => {

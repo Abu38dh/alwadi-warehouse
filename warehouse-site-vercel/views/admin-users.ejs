@@ -6,31 +6,34 @@
   </div>
 </div>
 
+<% var d = locals.draft || {}; var openAdd = !!locals.draft || users.length === 0; %>
 <section class="card">
-  <details class="add-details">
+  <% if (users.length === 0) { %><p class="muted">ما فيه حسابات للحين. عبّ البيانات تحت واضغط "إنشاء الحساب"، وبعدها يقدر صاحب الحساب يدخل للموقع.</p><% } %>
+  <details class="add-details"<%= openAdd ? ' open' : '' %>>
     <summary class="btn btn-primary"><%- icon('plus') %> إضافة حساب</summary>
     <form method="post" action="/admin/users" class="form form-tight form-grid" autocomplete="off" data-once>
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <div>
         <label for="new-full-name">الاسم</label>
-        <input class="input" id="new-full-name" name="full_name" type="text" maxlength="80" placeholder="مثال: جوال المستودع" required>
+        <input class="input" id="new-full-name" name="full_name" type="text" maxlength="80" placeholder="مثال: مستودع جدة" value="<%= d.full_name || '' %>" required>
       </div>
       <div>
         <label for="new-username">اسم المستخدم (إنجليزي)</label>
-        <input class="input" id="new-username" name="username" type="text" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" required>
+        <input class="input" id="new-username" name="username" type="text" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="jeddah1" pattern="[A-Za-z0-9._\-]{3,30}" title="حروف إنجليزية وأرقام بدون مسافات (3 خانات أو أكثر)، مثال: jeddah1" value="<%= d.username || '' %>" required>
+        <small class="muted">حروف إنجليزية وأرقام بدون مسافات، مثال: jeddah1</small>
       </div>
       <div>
         <label for="new-role">الدور</label>
         <select class="input" id="new-role" name="role" required>
-          <option value="warehouse"><%= roleLabels.warehouse %></option>
-          <option value="admin"><%= roleLabels.admin %></option>
+          <option value="warehouse"<%= d.role !== 'admin' ? ' selected' : '' %>><%= roleLabels.warehouse %></option>
+          <option value="admin"<%= d.role === 'admin' ? ' selected' : '' %>><%= roleLabels.admin %></option>
         </select>
       </div>
-      <div data-warehouse-only>
+      <div data-warehouse-only<%= d.role === 'admin' ? ' hidden' : '' %>>
         <label for="new-branch">الفرع</label>
         <select class="input" id="new-branch" name="branch">
           <option value="">كل الفروع</option>
-          <% branchNames.forEach(function (b) { %><option value="<%= b %>">فرع <%= b %></option><% }) %>
+          <% branchNames.forEach(function (b) { %><option value="<%= b %>"<%= d.branch === b ? ' selected' : '' %>>فرع <%= b %></option><% }) %>
         </select>
       </div>
       <div>

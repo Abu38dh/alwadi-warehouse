@@ -778,3 +778,19 @@ test('قائمة الفسوحات: الأحدث فوق، وكل فسح له 5 م
     assert.doesNotMatch(await w.admin.html('/documents/1'), /وصل للعميل/);
   } finally { await w.site.close(); }
 });
+
+test('حسابات الدخول: بدون حسابات النموذج مفتوح، ولو فشل الإنشاء يرجع مفتوح وفيه اللي انكتب', async () => {
+  const site = await startSite();
+  try {
+    const admin = await setupAdmin(site);
+    let page = await admin.html('/admin/users');
+    if (!/person-card/.test(page)) assert.match(page, /<details class="add-details" open>/);
+    const r = await admin.postAndFollow('/admin/users', { full_name: 'مستودع جدة', username: 'مستودع', role: 'warehouse', branch: '', password: 'Abcdefgh1', password2: 'Abcdefgh1' }, '/admin/users');
+    assert.match(r.html, /حروف إنجليزية وأرقام/);
+    assert.match(r.html, /<details class="add-details" open>/);
+    assert.match(r.html, /value="مستودع جدة"/);
+    const ok = await admin.postAndFollow('/admin/users', { full_name: 'مستودع جدة', username: 'jeddah1', role: 'warehouse', branch: '', password: 'Abcdefgh1', password2: 'Abcdefgh1' }, '/admin/users');
+    assert.match(ok.html, /تم إنشاء الحساب. يدخل باسم المستخدم (&#34;|&quot;|")jeddah1/);
+    assert.match(ok.html, /id="new-full-name"[^>]*value=""/, 'بعد النجاح النموذج يرجع فاضي');
+  } finally { await site.close(); }
+});
