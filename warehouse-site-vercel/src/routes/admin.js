@@ -16,7 +16,6 @@ const customerReport = require('../services/customer-report');
 const { buildXlsx } = require('../services/xlsx-writer');
 const dataAdmin = require('../services/data-admin');
 const demo = require('../services/demo');
-const demoScan = require('../services/demo-scan');
 const { formatRiyadh } = require('../services/time');
 
 function adminRouter({ config, db, engine = null }) {
@@ -467,7 +466,7 @@ function adminRouter({ config, db, engine = null }) {
 
   router.get('/data', requireSuper, async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.render('admin-data', { title: 'بيانات المنصة', counts: await dataAdmin.counts(db), demo: await demo.demoCounts(db), reprintAsNew: await docs.reprintAsNew(db), demoScan: await demoScan.current(db) });
+    res.render('admin-data', { title: 'بيانات المنصة', counts: await dataAdmin.counts(db), demo: await demo.demoCounts(db), reprintAsNew: await docs.reprintAsNew(db) });
   });
 
   // مؤقت للعرض: الفسح المطبوع من جديد بنفس الرقم يدخل كفسح جديد
@@ -476,21 +475,6 @@ function adminRouter({ config, db, engine = null }) {
     await docs.setReprintAsNew(db, on);
     await audit(db, { userId: req.user.id, action: 'setting_changed', details: on ? 'الفسح المطبوع من جديد: فسح جديد (للعرض)' : 'الفسح المطبوع من جديد: نسخة معدّلة لنفس الفسح', ip: req.ip });
     auth.flash(req, 'success', on ? 'تمام: أي فسح ينطبع من جديد بنفس الرقم يدخل كفسح جديد.' : 'رجع الوضع الطبيعي: الفسح المطبوع من جديد بنفس الرقم يصير نسخة معدّلة لنفس الفسح.');
-    res.redirect('/admin/data');
-  });
-
-  // مؤقت للعرض: ورقة مطبوعة وحدة، وكل تصويرة لباركودها تفتح فسح جديد
-  router.post('/data/demo-scan', requireSuper, async (req, res) => {
-    const number = String(req.body.number || '').trim().slice(0, 40);
-    if (req.body.on === '1') {
-      const n = await demoScan.enable(db, number);
-      if (!n) { auth.flash(req, 'warn', `ما لقيت فسح بالرقم ${number}.`, 'demo-scan-number'); return res.redirect('/admin/data'); }
-      auth.flash(req, 'success', `تمام: كل ما تصوّر باركود ورقة الفسح ${number} يفتح لك فسح جديد.`);
-    } else {
-      await demoScan.disable(db);
-      auth.flash(req, 'success', 'رجع الوضع الطبيعي: الباركود يفتح فسحه نفسه.');
-    }
-    await audit(db, { userId: req.user.id, action: 'setting_changed', details: req.body.on === '1' ? `باركود العرض: كل تصويرة فسح جديد (${number})` : 'باركود العرض: انطفى', ip: req.ip });
     res.redirect('/admin/data');
   });
 

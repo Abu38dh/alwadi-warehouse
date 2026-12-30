@@ -1,4 +1,4 @@
-/* باركود الفسح (كل صفحة) + الكتابة على ورقة الفسح خطوة بخطوة: مين جهّز، مين راجع (المشيك)، مين أرسل (المخرج/السواق)، وعدد الطرود.
+/* الكتابة على ورقة الفسح بعد ما يكتمل (سُلّم): مين جهّز، مين راجع (المشيك)، مين أرسل (المخرج/السواق)، وعدد الطرود.
    تنكتب على صورة آخر صفحة وقت العرض والطباعة (الملف الأصلي ما يتغيّر).
    ورقة "قائمة الفسوحات" فيها تحت الجدول: "قام بالتجهيز" و"قام بالمراجعة" و"قام بالارسال" — ترتيبها يختلف من نموذج
    لنموذج، فكل اسم ينكتب جنب خانته وين ما كانت. لو ما لقينا الخانات: سطر واحد أسفل الورقة.
@@ -177,49 +177,5 @@
     });
   }
 
-
-  /**
-   * باركود الفسح: مكان ثابت في كل فسح وكل صفحة — في رأس الورقة، بين عمود التاريخ وعمود "قائمة الفسوحات".
-   * الورقة تبقى بحجمها. لو الصفحة فيها كتابة في هالمكان (صفحة كلها أصناف): محتواها يصغر وينزل تحت الباركود،
-   * والباركود يبقى مكانه. ينرسم بعد الأسماء (draw) لأن الصفحة كلها تنزل معه.
-   * @param qr { size, bits } — مربعات الباركود ('1' = أسود)
-   */
-  function drawQr(page, canvas, viewport, qr) {
-    if (!qr || !qr.size || !qr.bits || qr.bits.length !== qr.size * qr.size) return Promise.resolve(false);
-    var ctx = canvas.getContext('2d');
-    var W = canvas.width, H = canvas.height;
-    var u = Math.min(W, H) / 595; // A4 = 595 نقطة
-    var m = Math.max(1, Math.round(60 * u / qr.size)); // مربع بعدد بكسلات صحيح: حواف واضحة للكاميرا
-    var size = m * qr.size;
-    var left = Math.round(201 * u - size / 2), top = Math.round(59 * u - size / 2);
-    var gap = Math.round(5 * u); // هامش أبيض حوله
-
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    var px = ctx.getImageData(left - gap, top - gap, size + gap * 2, size + gap * 2).data;
-    var busy = false;
-    for (var i = 0; i < px.length && !busy; i += 4) busy = px[i + 3] > 20 && px[i] + px[i + 1] + px[i + 2] < 600;
-    if (busy) {
-      var strip = top + size + gap;
-      var k = (H - strip) / H;
-      var copy = document.createElement('canvas');
-      copy.width = W; copy.height = H;
-      copy.getContext('2d').drawImage(canvas, 0, 0);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, W, H);
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(copy, (W - W * k) / 2, strip, W * k, H * k);
-      copy.width = copy.height = 0; // ذاكرة الجوال
-    }
-    ctx.fillStyle = '#000000';
-    for (var r = 0; r < qr.size; r++) {
-      for (var c = 0; c < qr.size; c++) {
-        if (qr.bits.charAt(r * qr.size + c) === '1') ctx.fillRect(left + c * m, top + r * m, m, m);
-      }
-    }
-    ctx.restore();
-    return Promise.resolve(true);
-  }
-
-  window.ClearanceStamp = { draw: draw, drawQr: drawQr, _norm: norm, _textRows: textRows, _findLabels: findLabels };
+  window.ClearanceStamp = { draw: draw, _norm: norm, _textRows: textRows, _findLabels: findLabels };
 })();

@@ -8,8 +8,7 @@
     title: doc.title,
     back: '/documents/' + doc.id,
     backLabel: 'رجوع للفسح',
-    // print=1: نفس الورقة المطبوعة، وعليها باركود المسؤول
-    src: '/documents/' + doc.id + '/pdf-data?v=' + version + '&print=1',
+    src: '/documents/' + doc.id + '/pdf-data?v=' + version,
     download: '/documents/' + doc.id + '/pdf?v=' + version + '&download=1',
     print: '/documents/' + doc.id + '/pdf-data?v=' + version,
     version: isLatest ? null : version
@@ -29,7 +28,7 @@
     <span class="viewer-zoom" id="zoom-label">100%</span>
     <button type="button" class="icon-btn icon-btn-boxed" id="zoom-in" aria-label="تكبير"><%- icon('zoomIn') %></button>
     <% if (v.print) { %><button type="button" class="btn btn-ghost btn-small" data-print-pdf="<%= v.print %>"><%- icon('printer') %> طباعة</button><% } %>
-    <% if (v.download) { %><a class="btn btn-ghost btn-small" href="<%= v.download %>"<% if (v.print) { %> data-download-pdf="<%= v.print %>" data-download-name="<%= v.title %>.pdf"<% } %>><%- icon('download') %> تنزيل</a><% } %>
+    <% if (v.download) { %><a class="btn btn-ghost btn-small" href="<%= v.download %>"><%- icon('download') %> تنزيل</a><% } %>
   </div>
 </div>
 

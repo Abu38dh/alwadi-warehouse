@@ -53,7 +53,7 @@
 
   // ---------- الخطأ يطلع تحت الخانة نفسها (مو فوق الصفحة) ----------
   var ALERT_SVG = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>';
-  function errorAnchor(el) { return (el.closest && (el.closest('.receipt-pick') || (el.type === 'radio' && el.closest('.choices')) || el.closest('details[data-new-name]:not([open])'))) || el; }
+  function errorAnchor(el) { return (el.closest && (el.closest('.receipt-pick') || (el.type === 'radio' && el.closest('.choices')))) || el; }
   function errorBox(text) {
     var p = document.createElement('p');
     p.className = 'field-error';
@@ -193,23 +193,6 @@
     if (text) text.value = '';
   });
 
-  // زر "إضافة اسم جديد": يفتح الخانة ويجهّزها للكتابة، واختيار اسم من القائمة يقفلها
-  document.addEventListener('click', function (event) {
-    var btn = event.target.closest ? event.target.closest('[data-new-name] > summary') : null;
-    if (!btn) return;
-    var box = btn.parentNode;
-    var field = box.querySelector('input');
-    clearFieldError(field);
-    if (box.open) field.value = '';
-    else setTimeout(function () { field.focus(); }, 0);
-  });
-  document.addEventListener('change', function (event) {
-    var el = event.target;
-    if (!el || el.type !== 'radio' || !el.form || !el.checked) return;
-    var text = el.form.querySelector('[data-new-name] [data-pairs-with="' + el.name + '"]');
-    if (text) text.closest('[data-new-name]').open = false;
-  });
-
   // الرجوع للصفحة من سجل المتصفح: الأزرار ترجع تشتغل
   window.addEventListener('pageshow', function () {
     var sent = document.querySelectorAll('form[data-sent]');
@@ -304,7 +287,7 @@
   }
   // دقة الطباعة: حوالي 200 نقطة بالبوصة لورقة A4 (واضحة بدون ما تثقل الجوال)
   var PRINT_MAX_WIDTH = 1700;
-  function renderPage(pdf, n, stamp, qr, type) {
+  function renderPage(pdf, n, stamp) {
     return pdf.getPage(n).then(function (page) {
       var base = page.getViewport({ scale: 1 });
       var viewport = page.getViewport({ scale: Math.min(3, PRINT_MAX_WIDTH / base.width) });
@@ -312,115 +295,17 @@
       canvas.width = Math.round(viewport.width);
       canvas.height = Math.round(viewport.height);
       return page.render({ canvas: canvas, viewport: viewport }).promise.then(function () {
-        if (!window.ClearanceStamp) return;
-        var fail = function (e) { if (window.console) console.error(e); };
-        // الأسماء وعدد الطرود على آخر صفحة، وبعدها الباركود على كل صفحة (stamp.js)
-        var p = stamp && n === pdf.numPages ? window.ClearanceStamp.draw(page, canvas, viewport, stamp).catch(fail) : Promise.resolve();
-        return p.then(function () { if (qr) return window.ClearanceStamp.drawQr(page, canvas, viewport, qr); }).catch(fail);
+        // الفسح المكتمل: الأسماء وعدد الطرود على آخر صفحة (stamp.js)
+        if (stamp && n === pdf.numPages && window.ClearanceStamp) {
+          return window.ClearanceStamp.draw(page, canvas, viewport, stamp).catch(function (e) { if (window.console) console.error(e); });
+        }
       }).then(function () {
         return new Promise(function (resolve, reject) {
-          canvas.toBlob(function (blob) { if (!blob) return reject(new Error('canvas'));
-            // مقاس الصفحة الأصلي (نقاط PDF) ومقاس الصورة: لملف التنزيل
-            blob.page = { w: base.width, h: base.height, pw: canvas.width, ph: canvas.height };
-            resolve(blob); }, type || 'image/png', 0.92);
+          canvas.toBlob(function (blob) { if (blob) resolve(blob); else reject(new Error('canvas')); }, 'image/png');
         });
       });
     });
   }
-  /** ملف الفسح مع الأسماء والباركود (print=1): للطباعة والتنزيل */
-  function loadPaper(dataUrl) {
-    dataUrl += (dataUrl.indexOf('?') < 0 ? '?' : '&') + 'print=1';
-    return Promise.all([
-      fetch(dataUrl, { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json', 'x-requested-with': 'fetch' } })
-        .then(function (r) {
-          if (r.status === 401) { window.location.href = '/login'; throw new Error('login'); }
-          if (!r.ok) throw new Error('http ' + r.status);
-          return r.json();
-        }),
-      loadPdfjs()
-    ]).then(function (res) {
-      var bin = atob(res[0].base64 || '');
-      var bytes = new Uint8Array(bin.length);
-      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      return res[1].getDocument({
-        data: bytes,
-        cMapUrl: PDFJS_DIR + 'cmaps/',
-        cMapPacked: true,
-        standardFontDataUrl: PDFJS_DIR + 'standard_fonts/',
-        wasmUrl: PDFJS_DIR + 'wasm/',
-        iccUrl: PDFJS_DIR + 'iccs/',
-        disableWorkerRendering: true
-      }).promise.then(function (pdf) { return { pdf: pdf, stamp: res[0].stamp || null, qr: res[0].qr || null }; });
-    });
-  }
-
-  /** ملف PDF من صور الصفحات (JPEG): كل صفحة بمقاسها الأصلي */
-  function imagesToPdf(pages) {
-    var enc = new TextEncoder();
-    var parts = [], offsets = [], length = 0;
-    function add(x) { var b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); length += b.length; }
-    function obj(n, body) { offsets[n] = length; add(n + ' 0 obj\n'); body(); add('\nendobj\n'); }
-    add('%PDF-1.4\n');
-    obj(1, function () { add('<< /Type /Catalog /Pages 2 0 R >>'); });
-    obj(2, function () { add('<< /Type /Pages /Count ' + pages.length + ' /Kids [' + pages.map(function (p, i) { return (3 + i * 3) + ' 0 R'; }).join(' ') + '] >>'); });
-    pages.forEach(function (p, i) {
-      var n = 3 + i * 3;
-      var draw = 'q ' + p.w.toFixed(2) + ' 0 0 ' + p.h.toFixed(2) + ' 0 0 cm /P Do Q';
-      obj(n, function () { add('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + p.w.toFixed(2) + ' ' + p.h.toFixed(2) + '] /Resources << /XObject << /P ' + (n + 2) + ' 0 R >> >> /Contents ' + (n + 1) + ' 0 R >>'); });
-      obj(n + 1, function () { add('<< /Length ' + draw.length + ' >>\nstream\n' + draw + '\nendstream'); });
-      obj(n + 2, function () {
-        add('<< /Type /XObject /Subtype /Image /Width ' + p.pw + ' /Height ' + p.ph + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + p.jpeg.length + ' >>\nstream\n');
-        add(p.jpeg);
-        add('\nendstream');
-      });
-    });
-    var xref = length;
-    add('xref\n0 ' + offsets.length + '\n0000000000 65535 f \n');
-    for (var k = 1; k < offsets.length; k++) add(('0000000000' + offsets[k]).slice(-10) + ' 00000 n \n');
-    add('trailer\n<< /Size ' + offsets.length + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF');
-    return new Blob(parts, { type: 'application/pdf' });
-  }
-
-  // زر "تنزيل": نفس الورقة المطبوعة (الأسماء والباركود)، مو ملف المحاسب الأصلي
-  document.addEventListener('click', function (event) {
-    var btn = event.target && event.target.closest ? event.target.closest('[data-download-pdf]') : null;
-    if (!btn) return;
-    event.preventDefault();
-    if (btn.classList.contains('is-sending')) return;
-    btn.classList.add('is-sending');
-    var done = function () { btn.classList.remove('is-sending'); };
-    loadPaper(btn.getAttribute('data-download-pdf')).then(function (paper) {
-      var pages = [];
-      var chain = Promise.resolve();
-      for (var n = 1; n <= paper.pdf.numPages; n++) {
-        (function (pageNo) {
-          chain = chain.then(function () { return renderPage(paper.pdf, pageNo, paper.stamp, paper.qr, 'image/jpeg'); }).then(function (blob) {
-            return blob.arrayBuffer().then(function (buf) {
-              var p = blob.page;
-              p.jpeg = new Uint8Array(buf);
-              pages.push(p);
-            });
-          });
-        })(n);
-      }
-      return chain.then(function () { return imagesToPdf(pages); });
-    }).then(function (file) {
-      var link = document.createElement('a');
-      link.href = URL.createObjectURL(file);
-      link.download = btn.getAttribute('data-download-name') || 'فسح.pdf';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(function () { URL.revokeObjectURL(link.href); }, 60000);
-      done();
-    }).catch(function (err) {
-      done();
-      if (err && err.message === 'login') return;
-      if (window.console) console.error(err);
-      alert('تعذر تجهيز الفسح للتنزيل. تأكد من الإنترنت وحاول مرة ثانية.');
-    });
-  });
-
   document.addEventListener('click', function (event) {
     var btn = event.target && event.target.closest ? event.target.closest('[data-print-pdf]') : null;
     if (!btn) return;
@@ -432,17 +317,39 @@
     btn.classList.add('is-sending');
     var done = function () { btn.disabled = false; btn.classList.remove('is-sending'); btn.innerHTML = label; };
     clearPrintPages();
+    var stamp = null;
     var root = document.createElement('div');
     root.id = 'print-root';
     root.setAttribute('aria-hidden', 'true');
-    loadPaper(dataUrl).then(function (paper) {
-      var pdf = paper.pdf;
+    Promise.all([
+      fetch(dataUrl, { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json', 'x-requested-with': 'fetch' } })
+        .then(function (r) {
+          if (r.status === 401) { window.location.href = '/login'; throw new Error('login'); }
+          if (!r.ok) throw new Error('http ' + r.status);
+          return r.json();
+        }),
+      loadPdfjs()
+    ]).then(function (res) {
+      stamp = res[0].stamp || null;
+      var bin = atob(res[0].base64 || '');
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return res[1].getDocument({
+        data: bytes,
+        cMapUrl: PDFJS_DIR + 'cmaps/',
+        cMapPacked: true,
+        standardFontDataUrl: PDFJS_DIR + 'standard_fonts/',
+        wasmUrl: PDFJS_DIR + 'wasm/',
+        iccUrl: PDFJS_DIR + 'iccs/',
+        disableWorkerRendering: true
+      }).promise;
+    }).then(function (pdf) {
       // الصفحات بالترتيب، وكل صفحة تجهز قبل اللي بعدها (ذاكرة الجوال)
       var chain = Promise.resolve();
       var loaded = [];
       for (var n = 1; n <= pdf.numPages; n++) {
         (function (pageNo) {
-          chain = chain.then(function () { return renderPage(pdf, pageNo, paper.stamp, paper.qr); }).then(function (blob) {
+          chain = chain.then(function () { return renderPage(pdf, pageNo, stamp); }).then(function (blob) {
             var img = new Image();
             img.className = 'print-page';
             img.alt = '';
@@ -563,12 +470,8 @@
     });
     var picked = form.querySelector('input[data-courier-kind]:checked');
     if (picked && (!checked || picked.getAttribute('data-courier-kind') !== checked.value)) picked.checked = false;
-    // ما فيه أسماء محفوظة لهالنوع: خانة الاسم تنفتح لحالها
-    var adder = form.querySelector('[data-new-name]');
-    if (adder && checked && adder.getAttribute('data-for') !== checked.value) {
-      adder.setAttribute('data-for', checked.value);
-      adder.open = !shown || !!String(adder.querySelector('input').value).trim();
-    }
+    var newLabel = form.querySelector('[data-courier-new-label]');
+    if (newLabel) newLabel.textContent = shown ? 'أو اكتب اسم جديد:' : 'اكتب الاسم:';
   }
   // اختيار اسم من القائمة يختار نوعه (مخرج/سواق) تلقائياً
   document.addEventListener('change', function (event) {

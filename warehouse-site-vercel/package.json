@@ -10,7 +10,7 @@
   },
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test tests/site.test.js tests/workflow.test.js tests/dashboard.test.js tests/names.test.js tests/notifications.test.js tests/branches.test.js tests/branch-scoping.test.js tests/reports.test.js tests/improvements.test.js tests/audit-fixes.test.js tests/customers-report.test.js tests/whatsapp-remote.test.js tests/hardening.test.js tests/scan.test.js"
+    "test": "node --test tests/site.test.js tests/workflow.test.js tests/dashboard.test.js tests/names.test.js tests/notifications.test.js tests/branches.test.js tests/branch-scoping.test.js tests/reports.test.js tests/improvements.test.js tests/audit-fixes.test.js tests/customers-report.test.js tests/whatsapp-remote.test.js tests/hardening.test.js"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",
@@ -21,8 +21,7 @@
     "express-session": "^1.19.0",
     "helmet": "^8.3.0",
     "multer": "^2.5.0",
-    "pdfjs-dist": "^6.5.438",
-    "qrcode": "^1.5.4"
+    "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
     "better-sqlite3": "^13.2.0"

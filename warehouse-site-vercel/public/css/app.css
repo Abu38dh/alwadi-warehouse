@@ -359,14 +359,6 @@ select.input { appearance: auto; cursor: pointer; }
 .inline-add .input { flex: 1; min-width: 0; }
 .inline-add .btn { flex: none; }
 .inline-add .input-compact { flex: 0 1 9.5rem; }
-/* رسالة الخطأ: سطر كامل تحت الخانات (مو جنبها، عشان ما تعصرها) */
-.inline-add:has(> .field-error) { flex-wrap: wrap; }
-.inline-add > .field-error { order: 1; flex: 1 0 100%; margin: 0; font-size: 0.92rem; }
-.inline-add > .field-error + .field-error { margin-top: -4px; }
-/* الاسم في سطر لحاله، وتحته النوع والفرع والزر */
-.inline-add-rows { flex-wrap: wrap; }
-.inline-add-rows > input.input { flex: 1 1 100%; }
-.inline-add-rows > select.input { flex: 1 1 8rem; white-space: nowrap; }
 @media (max-width: 480px) {
   .inline-add { flex-wrap: wrap; }
   .inline-add .input:not(.input-compact) { flex: 1 1 100%; }
@@ -1152,25 +1144,3 @@ details + details { margin-top: 2px; }
   /* فسح ما انعطى لموظف: حتى طباعة المتصفح (Ctrl+P) ما تطبع الورقة */
   .viewer-pages.no-print { display: none !important; }
 }
-
-/* صفحة الباركود (من الجوال): خطوة الفسح الجاية بس */
-.scan-page { width: 100%; max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
-.guest-page:has(.scan-page) { justify-content: flex-start; }
-.scan-head { text-align: center; }
-.scan-logo { width: 150px; height: auto; margin: 0 auto 10px; display: block; }
-.scan-head h1 { font-size: 1.45rem; margin: 0; }
-.scan-sub { margin: 4px 0 0; color: var(--muted); }
-.scan-done { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: .95rem; }
-.scan-done li { display: inline-flex; gap: 6px; align-items: center; justify-content: center; }
-.scan-done .icon { width: 16px; height: 16px; color: var(--success); }
-.scan-note { text-align: center; color: var(--muted); font-size: .82rem; margin: 0; }
-
-/* زر "إضافة اسم جديد": يفتح خانة الكتابة تحته */
-.new-name { margin: 10px 0 14px; }
-.new-name > summary { list-style: none; border-style: dashed; }
-.new-name > summary::-webkit-details-marker { display: none; }
-.new-name[open] > summary { display: none; }
-.new-name-box { padding: 12px 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); }
-.new-name-box .field-label { margin-top: 0; }
-.new-name-hint { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 0.88rem; color: var(--success); }
-.choices.is-invalid + .new-name, .new-name.is-invalid > summary { border-color: var(--danger); }

@@ -299,7 +299,7 @@ test('القائمة والتفاصيل والـ PDF: لمستخدم مسجّل 
     // العارض داخل الموقع: الزر يفتح صفحة العارض، والعارض يأخذ الملف كبيانات (لا تخطفه برامج التنزيل)
     assert.match(detail, /href="\/documents\/1\/view"/);
     const viewer = await (await admin.get('/documents/1/view')).text();
-    assert.match(viewer, /data-src="\/documents\/1\/pdf-data\?v=1(&amp;|&#38;|&)print=1"/);
+    assert.match(viewer, /data-src="\/documents\/1\/pdf-data\?v=1"/);
     assert.match(viewer, /src="\/static\/js\/viewer\.js\?v=[0-9a-f]{10}"/, 'مع رقم النسخة (المتصفح ياخذ الجديد بعد كل تعديل)');
     const data = await (await admin.get('/documents/1/pdf-data', { headers: { accept: 'application/json' } })).json();
     assert.deepEqual(Buffer.from(data.base64, 'base64'), pdf);

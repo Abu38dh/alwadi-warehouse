@@ -35,7 +35,7 @@ test('بدء التجهيز يطلب اسم الموظف: أول مرة يُكت
     // بدون اسم: ما يبدأ
     let r = await w.start(1, {});
     assert.match(r.html, /data-field="worker_name_new"><svg[^]*?اكتب اسم اللي يجهّز الطلب/, 'الخطأ مربوط بخانة الاسم (يطلع تحتها)');
-    assert.match(r.html, /id="worker_name_new"[^>]*data-need="اختر اسم اللي يجهّز الطلب، أو أضف اسم جديد/, 'والصفحة تمنع الإرسال بدون اسم قبل ما يوصل للسيرفر');
+    assert.match(r.html, /id="worker_name_new"[^>]*data-need="اختر اسم اللي يجهّز الطلب أو اكتبه/, 'والصفحة تمنع الإرسال بدون اسم قبل ما يوصل للسيرفر');
     assert.equal(w.doc(1).status, 'received');
     assert.equal(w.count('workers'), 0);
 
@@ -48,7 +48,7 @@ test('بدء التجهيز يطلب اسم الموظف: أول مرة يُكت
     // المستند الثاني: الاسم صار في القائمة للاختيار، ونفس الاسم بتشكيل أو كتابة ثانية ما يتكرر
     page = await w.store.html('/documents/2');
     assert.match(page, /name="worker_name" value="محمد"/);
-    assert.match(page, /إضافة اسم جديد/);
+    assert.match(page, /أو اكتب اسم جديد/);
     await w.start(2, { worker_name_new: 'مُحمّد' });
     assert.equal(w.doc(2).worker, 'محمد');
     assert.equal(w.count('workers'), 1, 'ما تكرر الاسم');
@@ -94,7 +94,7 @@ test('التسليم: يُكتب اسم الموصل مباشرة بدون أي 
 
     page = await w.store.html('/documents/3');
     assert.match(page, /data-courier-group="outgoing">[\s\S]*?data-courier-kind="outgoing"[\s\S]*?سالم/, 'الاسم صار في قائمة المخرجين');
-    assert.match(page, /<details class="new-name" data-new-name>[\s\S]*?إضافة اسم جديد[\s\S]*?الاسم ينحفظ على طول/, "زر الإضافة مقفول لين ينضغط");
+    assert.match(page, /أو اكتب اسم جديد/);
 
     // نفس الاسم مكتوب مرة ثانية: ما يتكرر
     await w.store.post('/handover', { courier_name: ' سالِم ', doc_ids: [3] }, '/documents');

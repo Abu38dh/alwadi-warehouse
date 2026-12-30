@@ -498,7 +498,7 @@ test('قاعدة موجودة من المرحلة 1 (فيها بيانات) تت
 
     await (await openDb({ dataDir })).close();
     db = new Database(path.join(dataDir, 'warehouse.sqlite'));
-    assert.deepEqual(db.prepare('SELECT name FROM schema_migrations ORDER BY name').all().map(r => r.name), ['001_init.sql', '002_workflow.sql', '003_workers.sql', '004_notifications.sql', '005_branches.sql', '006_branch_scoping.sql', '007_branch_names.sql', '008_documents_branch.sql', '009_generic_customer_names.sql', '010_attachments.sql', '011_items.sql', '012_file_chunks.sql', '013_engine_commands.sql', '014_checker_delivery.sql', '015_parcels.sql', '016_courier_kind.sql', '017_delivery_lock.sql', '018_scan.sql']);
+    assert.deepEqual(db.prepare('SELECT name FROM schema_migrations ORDER BY name').all().map(r => r.name), ['001_init.sql', '002_workflow.sql', '003_workers.sql', '004_notifications.sql', '005_branches.sql', '006_branch_scoping.sql', '007_branch_names.sql', '008_documents_branch.sql', '009_generic_customer_names.sql', '010_attachments.sql', '011_items.sql', '012_file_chunks.sql', '013_engine_commands.sql', '014_checker_delivery.sql', '015_parcels.sql', '016_courier_kind.sql', '017_delivery_lock.sql']);
     assert.ok(db.prepare('PRAGMA table_info(document_events)').all().some(c => c.name === 'ref_event_id'));
     assert.ok(db.prepare('PRAGMA table_info(documents)').all().some(c => c.name === 'preparer_worker_id'));
     assert.equal(db.prepare('SELECT customer_number FROM documents WHERE id = 1').get().customer_number, '3339');
@@ -648,16 +648,28 @@ test('المخرج والسواق: كل اسم بنوعه، وما ينستخد�
   } finally { await w.site.close(); }
 });
 
-test('الفسح ينطبع ويتنزّل للمستودع أول ما يوصل (عليه باركود)', async () => {
+test('الفسح ما ينطبع ولا يتنزّل للمستودع إلا بعد ما ينعطى لموظف (بدء التجهيز)', async () => {
   const w = await world();
   try {
-    const page = await w.store.html('/documents/1');
+    let page = await w.store.html('/documents/1');
+    assert.doesNotMatch(page, /data-print-pdf/);
+    assert.match(page, /الطباعة بعد ما تعطيه لموظف/);
+    let viewer = await w.store.html('/documents/1/view');
+    assert.doesNotMatch(viewer, /data-print-pdf|download=1/);
+    assert.match(viewer, /class="viewer-pages no-print"/);
+    const blocked = await w.store.get('/documents/1/pdf?download=1');
+    assert.equal(blocked.status, 302, 'التنزيل ممنوع قبل ما ينعطى لموظف');
+    assert.match((await w.admin.get('/documents/1/pdf?download=1')).headers.get('content-disposition'), /^attachment/, 'الإدارة تنزّل الأصل للأرشيف');
+    assert.doesNotMatch(await w.admin.html('/documents/1'), /data-print-pdf/, 'ولا الإدارة تطبع قبل');
+
+    const r = await w.store.postAndFollow('/documents/1/advance', { expected_status: 'received', worker_name_new: 'أحمد' }, '/documents/1');
+    assert.match(r.html, /اطبع الفسح الحين وعليه اسمه/);
+    page = await w.store.html('/documents/1');
     assert.match(page, /data-print-pdf/);
-    assert.doesNotMatch(page, /الطباعة بعد ما تعطيه لموظف/);
-    const viewer = await w.store.html('/documents/1/view');
+    viewer = await w.store.html('/documents/1/view');
     assert.match(viewer, /data-print-pdf/);
+    assert.doesNotMatch(viewer, /no-print/);
     assert.equal((await w.store.get('/documents/1/pdf?download=1')).status, 200);
-    assert.match((await w.admin.get('/documents/1/pdf?download=1')).headers.get('content-disposition'), /^attachment/);
   } finally { await w.site.close(); }
 });
 

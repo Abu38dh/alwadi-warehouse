@@ -128,7 +128,7 @@ function looksLikePdf(buf) {
  * @returns {{status: 200|201, body: object}}
  * @throws {IngestError} عند ملف أو بيانات غير مقبولة
  */
-async function ingestDocument(db, config, { pdfBuffer, meta, fileOmitted = false, forceNew = false }) {
+async function ingestDocument(db, config, { pdfBuffer, meta, fileOmitted = false }) {
   if (!meta || typeof meta !== 'object' || Array.isArray(meta)) throw new IngestError(400, 'invalid_meta', 'بيانات المستند غير صحيحة');
   // فسح ملفه أكبر من حد الموقع: يتسجّل بدون الملف (بصمته من البرنامج) حتى يظهر للمستودع ويتابعونه،
   // والملف نفسه في قروب المستودع وعلى جهاز البرنامج
@@ -178,7 +178,7 @@ async function ingestDocument(db, config, { pdfBuffer, meta, fileOmitted = false
   const relPath = fileOmitted ? '' : `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}/${sha}.pdf`;
   if (!fileOmitted) await storage.putFile(db, relPath, pdfBuffer);
 
-  const asNew = forceNew || await reprintAsNew(db);
+  const asNew = await reprintAsNew(db);
   const result = await db.transaction(async (tx) => {
     let existingDoc = fields.doc_no ? await tx.prepare('SELECT id FROM documents WHERE doc_no = ?').get(fields.doc_no) : null;
     if (existingDoc && asNew) {
