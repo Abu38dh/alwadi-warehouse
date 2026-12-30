@@ -45,13 +45,14 @@ function scanRouter({ config, db }) {
   }
 
   router.get('/:token', async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    // ورقة العرض: كل تصويرة تفتح فسح جديد من أول خطوة (حتى لو انحذف فسحها)
+    // (open=1: مفتوح من الموقع أو بعد خطوة، مو تصويرة)
+    const scanned = await scan.findByToken(db, req.params.token);
+    const freshId = req.query.open === '1' || !scan.TOKEN_RE.test(req.params.token) ? null : await demoScan.freshCopy(db, config, req.user, scanned);
+    if (freshId) return res.redirect(`/s/${await scan.ensureToken(db, freshId)}`);
     const doc = await load(req, res);
     if (!doc) return;
-    res.set('Cache-Control', 'private, no-store');
-    // ورقة العرض: كل تصويرة تفتح فسح جديد من أول خطوة
-    // (open=1: مفتوح من الموقع أو بعد خطوة، مو تصويرة)
-    const freshId = req.query.open === '1' ? null : await demoScan.freshCopy(db, config, doc);
-    if (freshId) return res.redirect(`/s/${await scan.ensureToken(db, freshId)}`);
     res.set('X-Robots-Tag', 'noindex');
     const [shortages, workers, couriers] = await Promise.all([
       workflow.listShortages(db, doc.id),

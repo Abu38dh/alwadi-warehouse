@@ -226,9 +226,22 @@ test('باركود العرض: نفس الورقة كل تصويرة تفتح ف
     await owner.post('/admin/data/demo/remove', {}, '/admin/data');
     assert.deepEqual(site.db.prepare('SELECT id FROM documents ORDER BY id').all().map(r => r.id), [1, 2]);
     assert.equal((await owner.get('/documents/1/pdf')).status, 200, 'ملف الأصل باقي');
+    // حذف كل الفسوحات: الورقة تبقى شغّالة، والخطوات تكمل
+    await owner.post('/admin/data/documents/remove', { number: '1912311' }, '/admin/data');
+    assert.equal(count(), 1);
+    const again = await scanPaper();
+    assert.match(await owner.html(again), /فسح 1912311[\s\S]*مين يجهّز هذا الفسح؟/);
+    await owner.post(again + '/advance', { expected_status: 'received', worker_name_new: 'عسكر' }, again);
+    assert.match(await owner.html(again), /مين شيّك على الطلب؟/);
+    const other = await loginAs(site, { username: 'riyadh2', branch: 'الرياض' });
+    assert.equal((await other.get(`/s/${paper}`)).status, 404, 'فرع ثاني ما يفتح له');
+    await owner.post('/admin/data/demo/remove', {}, '/admin/data');
+    assert.notEqual(await scanPaper(), again, 'بعد حذف بيانات العرض بعد');
+    await owner.post('/admin/data/demo/remove', {}, '/admin/data');
     await owner.post('/admin/data/demo-scan', { on: '0' }, '/admin/data');
-    assert.equal((await owner.get(`/s/${paper}`)).status, 200);
-    assert.equal(count(), 2);
+    assert.equal((await owner.get(`/s/${paper}`)).status, 404, 'مطفي: باركود فسح محذوف');
+    assert.equal(site.db.prepare("SELECT COUNT(*) AS n FROM file_chunks WHERE key LIKE 'demo-template/%'").get().n, 0);
+    assert.equal(count(), 1);
   } finally { await site.close(); }
 });
 
