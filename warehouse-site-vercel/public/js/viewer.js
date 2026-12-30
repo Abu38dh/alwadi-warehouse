@@ -119,7 +119,7 @@ async function load(container) {
     disableWorkerRendering: true
   }).promise;
 
-  const doc = { pdf, stamp: data.stamp, token: 0 };
+  const doc = { pdf, stamp: data.stamp, qr: data.qr, token: 0 };
   loaded.set(container, doc);
   await renderPages(container, doc);
 }
@@ -127,7 +127,7 @@ async function load(container) {
 /** يرسم كل صفحات الملف بعرض الحاوية × التكبير، وبدقة الشاشة بالضبط */
 async function renderPages(container, doc) {
   const token = ++doc.token; // لو ضغط تكبير ثاني وهو يرسم، الرسم القديم يوقف
-  const { pdf, stamp } = doc;
+  const { pdf, stamp, qr } = doc;
   const dpr = window.devicePixelRatio || 1;
   // -2 = إطار الصفحة (1px كل جهة): عرض الرسم نفسه = بكسل الشاشة بالضبط
   const cssWidth = pageCssWidth(container);
@@ -150,6 +150,10 @@ async function renderPages(container, doc) {
     // الفسح المكتمل: الأسماء وعدد الطرود على آخر صفحة (stamp.js)
     if (stamp && n === pdf.numPages && window.ClearanceStamp) {
       try { await window.ClearanceStamp.draw(page, canvas, viewport, stamp); } catch (e) { console.error(e); }
+    }
+    // باركود المسؤول: نفس مكانه في الورقة المطبوعة
+    if (qr && window.ClearanceStamp) {
+      try { await window.ClearanceStamp.drawQr(page, canvas, viewport, qr); } catch (e) { console.error(e); }
     }
     if (token !== doc.token) return;
     canvases.push(canvas);

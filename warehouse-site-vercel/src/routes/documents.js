@@ -301,7 +301,7 @@ function documentsRouter({ config, db }) {
     const found = await findFile(req);
     if (!found) return next();
     res.set('Cache-Control', 'private, no-store');
-    // الباركود بس للطباعة (?print=1): العرض على الشاشة بدونه
+    // الباركود للطباعة وصفحة عرض الفسح (?print=1). مقارنة النسخ بدونه
     const qr = req.query.print === '1' ? await paperQr(req, found.doc) : null;
     res.json({ ok: true, version: found.file.version, size: found.file.size, base64: found.data.toString('base64'), stamp: paperStamp(found.doc), qr });
   });

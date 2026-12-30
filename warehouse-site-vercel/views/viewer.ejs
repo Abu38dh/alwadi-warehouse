@@ -8,7 +8,8 @@
     title: doc.title,
     back: '/documents/' + doc.id,
     backLabel: 'رجوع للفسح',
-    src: '/documents/' + doc.id + '/pdf-data?v=' + version,
+    // print=1: نفس الورقة المطبوعة، وعليها باركود المسؤول
+    src: '/documents/' + doc.id + '/pdf-data?v=' + version + '&print=1',
     download: '/documents/' + doc.id + '/pdf?v=' + version + '&download=1',
     print: '/documents/' + doc.id + '/pdf-data?v=' + version,
     version: isLatest ? null : version

@@ -48,7 +48,8 @@ test('الباركود: الفسح ينطبع أول ما يوصل، والمس�
     assert.doesNotMatch(page, /الطباعة بعد ما تعطيه لموظف/);
     assert.equal((await w.store.get('/documents/1/pdf')).status, 200, 'المستودع ينزّل الفسح قبل التجهيز');
 
-    // بدون print=1 ما فيه باركود (العرض على الشاشة)
+    // صفحة عرض الفسح تطلب الباركود، وبدون print=1 (المقارنة) ما فيه
+    assert.match(await w.store.html('/documents/1/view'), /data-src="[^"]*print=1"/);
     const view = await (await w.store.get('/documents/1/pdf-data', { headers: { accept: 'application/json' } })).json();
     assert.equal(view.qr, null);
 
