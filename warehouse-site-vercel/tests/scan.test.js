@@ -185,3 +185,49 @@ test('الباركود لمسؤول المستودع بس: غيره ينطلب �
     await w.site.close();
   }
 });
+
+test('باركود العرض: نفس الورقة كل تصويرة تفتح فسح جديد، والأصل ما ينلمس، والحذف ينظّفها', async () => {
+  const auth = require('../src/auth');
+  const site = await startSite({ superadminUsername: 'owner' });
+  try {
+    const admin = await setupAdmin(site);
+    const key = await newKey(admin);
+    for (const no of ['1912311', '1912999']) { const p = fakePdf('d-' + no); await upload(site, key, p, clearanceMeta(p, { doc_no: no, sales_order_no: no, customer_number: '1001' })); }
+    site.db.prepare("INSERT INTO users (username, password_hash, full_name, role, active, created_at) VALUES ('owner', ?, 'المالك', 'admin', 1, ?)").run(await auth.hashPassword(site.config, 'owner-secret-1'), new Date().toISOString());
+    const owner = browser(site.base);
+    await owner.post('/login', { username: 'owner', password: 'owner-secret-1' });
+    const tokenOf = async (id) => { await owner.get(`/documents/${id}/pdf-data?print=1`); return site.db.prepare('SELECT scan_token FROM documents WHERE id = ?').get(id).scan_token; };
+    const paper = await tokenOf(1), normal = await tokenOf(2);
+    const count = () => site.db.prepare('SELECT COUNT(*) AS n FROM documents').get().n;
+
+    assert.equal((await owner.get(`/s/${paper}`)).status, 200, 'مطفي: يفتح فسحه نفسه');
+    assert.equal((await admin.post('/admin/data/demo-scan', { on: '1', number: '1912311' }, '/admin/users')).status, 404, 'للمالك بس');
+    await owner.post('/admin/data/demo-scan', { on: '1', number: '1912311' }, '/admin/data');
+    assert.match(await owner.html('/admin/data'), /أوقفه/);
+
+    const scanPaper = async () => { const r = await owner.get(`/s/${paper}`); assert.equal(r.status, 302); return r.headers.get('location'); };
+    const first = await scanPaper();
+    assert.notEqual(first, `/s/${paper}`);
+    assert.match(await owner.html(first), /فسح 1912311[\s\S]*مين يجهّز هذا الفسح؟/);
+    assert.equal(await scanPaper(), first, 'ما بدأ فيه أحد: هو نفسه الجديد');
+    assert.equal(count(), 3);
+
+    // بدأ فيه: صفحته تكمل عادي، والورقة تفتح واحد جديد
+    await owner.post(first + '/advance', { expected_status: 'received', worker_name_new: 'عسكر' }, first);
+    assert.match(await owner.html(first), /مين شيّك على الطلب؟/);
+    const second = await scanPaper();
+    assert.notEqual(second, first);
+    assert.match(await owner.html(second), /مين يجهّز هذا الفسح؟/);
+    assert.equal(count(), 4);
+    assert.equal((await owner.get('/documents/4/pdf')).status, 200);
+    assert.equal(site.db.prepare('SELECT status FROM documents WHERE id = 1').get().status, 'received', 'الأصل ما ينلمس');
+    assert.equal((await owner.get(`/s/${normal}`)).status, 200, 'الفسوحات الثانية عادية');
+
+    await owner.post('/admin/data/demo/remove', {}, '/admin/data');
+    assert.deepEqual(site.db.prepare('SELECT id FROM documents ORDER BY id').all().map(r => r.id), [1, 2]);
+    assert.equal((await owner.get('/documents/1/pdf')).status, 200, 'ملف الأصل باقي');
+    await owner.post('/admin/data/demo-scan', { on: '0' }, '/admin/data');
+    assert.equal((await owner.get(`/s/${paper}`)).status, 200);
+    assert.equal(count(), 2);
+  } finally { await site.close(); }
+});

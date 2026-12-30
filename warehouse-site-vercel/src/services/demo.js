@@ -110,4 +110,4 @@ async function removeDocumentsByNumber(db, number) {
   return { count: rows.length, titles: rows.map(r => r.sales_order_no || r.doc_no || `#${r.id}`) };
 }
 
-module.exports = { removeDocumentsByNumber, DEMO_DEVICE, DEMO_FILE_PREFIX, DEMO_USER_PREFIX, DEMO_WORKERS, DEMO_COURIERS, demoCounts, removeDemo };
+module.exports = { DEMO_DOC_WHERE, demoDocArgs, removeDocumentsByNumber, DEMO_DEVICE, DEMO_FILE_PREFIX, DEMO_USER_PREFIX, DEMO_WORKERS, DEMO_COURIERS, demoCounts, removeDemo };

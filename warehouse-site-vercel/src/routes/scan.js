@@ -13,6 +13,7 @@ const workflow = require('../services/workflow');
 const people = require('../services/people');
 const docs = require('../services/documents');
 const scan = require('../services/scan');
+const demoScan = require('../services/demo-scan');
 
 function scanRouter({ config, db }) {
   const router = express.Router();
@@ -47,6 +48,9 @@ function scanRouter({ config, db }) {
     const doc = await load(req, res);
     if (!doc) return;
     res.set('Cache-Control', 'private, no-store');
+    // ورقة العرض: كل تصويرة تفتح فسح جديد من أول خطوة
+    const freshId = await demoScan.freshCopy(db, config, doc);
+    if (freshId) return res.redirect(`/s/${await scan.ensureToken(db, freshId)}`);
     res.set('X-Robots-Tag', 'noindex');
     const [workers, couriers] = await Promise.all([
       doc.status === 'received' || doc.status === 'preparing' ? people.listWorkers(db, { activeOnly: true, branch: doc.branch }) : [],
