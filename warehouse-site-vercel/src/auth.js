@@ -227,7 +227,8 @@ function requireCsrf(req, res, next) {
 function csrfProtection(req, res, next) {
   res.locals.csrfToken = csrfToken(req);
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
-  if (CSRF_AFTER_UPLOAD.has(req.path) && /^multipart\/form-data/i.test(req.get('content-type') || '')) return next();
+  const afterUpload = CSRF_AFTER_UPLOAD.has(req.path) || /^\/s\/[^/]+\/(handover|delivered)$/.test(req.path);
+  if (afterUpload && /^multipart\/form-data/i.test(req.get('content-type') || '')) return next();
   requireCsrf(req, res, next);
 }
 

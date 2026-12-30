@@ -11,6 +11,7 @@ const { authRouter } = require('./routes/auth');
 const { documentsRouter } = require('./routes/documents');
 const { adminRouter } = require('./routes/admin');
 const { handoverRouter } = require('./routes/handover');
+const { scanRouter } = require('./routes/scan');
 const { accountRouter } = require('./routes/account');
 const { relayRouter } = require('./routes/relay');
 const { whatsappRouter } = require('./routes/whatsapp');
@@ -147,6 +148,8 @@ function createApp({ config, db }) {
   app.use(authRouter({ config, db }));
   // لوحة الإدارة انشالت: الروابط القديمة تفتح الفسوحات
   app.get('/dashboard', (req, res) => res.redirect(auth.homeFor(req.user)));
+  // باركود ورقة الفسح: بدون تسجيل دخول (الرمز السري هو المفتاح)
+  app.use('/s', scanRouter({ config, db }));
   app.use('/documents', documentsRouter({ config, db }));
   app.use('/handover', handoverRouter({ config, db }));
   app.use('/account', accountRouter({ config, db }));

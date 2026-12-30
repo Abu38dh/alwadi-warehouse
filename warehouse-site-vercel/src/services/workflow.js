@@ -68,9 +68,9 @@ function requireText(value, message) {
 
 async function addEvent(db, e) {
   const info = await db.prepare(`
-    INSERT INTO document_events (document_id, type, from_status, to_status, user_id, courier_id, worker_id, text, ref_event_id, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(e.documentId, e.type, e.from || null, e.to || null, e.userId || null, e.courierId || null, e.workerId || null, e.text || null, e.refEventId || null, e.at);
+    INSERT INTO document_events (document_id, type, from_status, to_status, user_id, courier_id, worker_id, text, ref_event_id, created_at, via)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(e.documentId, e.type, e.from || null, e.to || null, e.userId || null, e.courierId || null, e.workerId || null, e.text || null, e.refEventId || null, e.at, e.via || null);
   return Number(info.lastInsertRowid);
 }
 
@@ -87,7 +87,7 @@ function parseParcels(value) {
   return n >= 1 && n <= 999 ? n : null;
 }
 
-async function advance(db, { docId, expectedStatus, user, workerName, checkerName, parcels }) {
+async function advance(db, { docId, expectedStatus, user, workerName, checkerName, parcels, via }) {
   const step = NEXT_STEP[expectedStatus];
   if (!step) throw new WorkflowError('invalid_step', 'هذا الإجراء غير متاح لهذا المستند.');
   const parcelsCount = step.to === 'prepared' ? parseParcels(parcels) : null;
@@ -103,7 +103,7 @@ async function advance(db, { docId, expectedStatus, user, workerName, checkerNam
       worker = await findOrCreateWorker(tx, workerName, docRow.branch);
       if (!worker) throw new WorkflowError('worker_required', 'اكتب اسم اللي يجهّز الطلب.');
       info = await tx.prepare("UPDATE documents SET status = 'preparing', prep_started_at = ?, preparer_user_id = ?, preparer_worker_id = ? WHERE id = ? AND status = 'received'")
-        .run(at, user.id, worker.id, docId);
+        .run(at, user.id || null, worker.id, docId);
     } else {
       const docRow = await tx.prepare("SELECT branch FROM documents WHERE id = ? AND status = 'preparing'").get(docId);
       if (!docRow) throw new WorkflowError('status_changed', STATUS_CHANGED_MESSAGE);
@@ -115,7 +115,7 @@ async function advance(db, { docId, expectedStatus, user, workerName, checkerNam
     }
     if (info.changes !== 1) throw new WorkflowError('status_changed', STATUS_CHANGED_MESSAGE);
     const eventText = parcelsCount ? `${step.eventText} (${parcelsCount} ${parcelsCount === 1 ? 'طرد' : parcelsCount === 2 ? 'طردين' : parcelsCount <= 10 ? 'طرود' : 'طرد'})` : step.eventText;
-    const eventId = await addEvent(tx, { documentId: docId, type: 'status_change', from: expectedStatus, to: step.to, userId: user.id, workerId: worker && worker.id, text: eventText, at });
+    const eventId = await addEvent(tx, { documentId: docId, type: 'status_change', from: expectedStatus, to: step.to, userId: user.id, workerId: worker && worker.id, text: eventText, at, via });
     await notifications.enqueueForEvent(tx, { docId, eventType: step.to, eventId });
     return { to: step.to, worker };
   });
@@ -127,7 +127,7 @@ async function advance(db, { docId, expectedStatus, user, workerName, checkerNam
  * receipts: سند التسليم (ملفات محفوظة من attachments.storeFiles) — ينحفظ مع كل فسح انسلّم ويروح مع رسالة الشحن للعميل.
  * @returns {{courier: object, done: number[], skipped: number[]}}
  */
-async function handOver(db, { docIds, courierId, courierName, deliveryType, user, receipts = [] }) {
+async function handOver(db, { docIds, courierId, courierName, deliveryType, user, receipts = [], via }) {
   const ids = [...new Set((docIds || []).map(Number).filter(n => Number.isInteger(n) && n > 0))];
   if (ids.length === 0) throw new WorkflowError('no_documents', 'حدّد مستنداً واحداً على الأقل.');
   const type = DELIVERY_TYPES[deliveryType];
@@ -165,8 +165,8 @@ async function handOver(db, { docIds, courierId, courierName, deliveryType, user
       // موصل فرع ثاني ما يستلم فسوحات هذا الفرع (الموصل بدون فرع = لكل الفروع)
       const doc = await docBranch.get(id);
       if (courier.branch && doc && doc.branch && doc.branch !== courier.branch) { skipped.push(id); continue; }
-      if ((await update.run(at, user.id, courier.id, deliveryType, closes ? at : null, id)).changes === 1) {
-        const eventId = await addEvent(tx, { documentId: id, type: 'status_change', from: 'prepared', to: 'handed_to_courier', userId: user.id, courierId: courier.id, text: closes ? `سُلّم لل${type.label}` : 'سُلّم للسواق — في الطريق للعميل', at });
+      if ((await update.run(at, user.id || null, courier.id, deliveryType, closes ? at : null, id)).changes === 1) {
+        const eventId = await addEvent(tx, { documentId: id, type: 'status_change', from: 'prepared', to: 'handed_to_courier', userId: user.id, courierId: courier.id, text: closes ? `سُلّم لل${type.label}` : 'سُلّم للسواق — في الطريق للعميل', at, via });
         const attachmentIds = receipts.length ? await attachments.attachToDocument(tx, { docId: id, eventId, files: receipts, userId: user.id }) : [];
         await notifications.enqueueForEvent(tx, { docId: id, eventType: 'handed_to_courier', eventId, attachmentIds });
         done.push(id);
@@ -184,14 +184,14 @@ async function handOver(db, { docIds, courierId, courierName, deliveryType, user
  * تأكيد توصيل السواق: صورة الاستلام من العميل (إجبارية) — والفسح يقفل، ورسالة "تم التوصيل" مع الصورة لقروب العميل.
  * receipts: ملفات محفوظة من attachments.storeFiles
  */
-async function confirmDelivery(db, { docId, user, receipts = [] }) {
+async function confirmDelivery(db, { docId, user, receipts = [], via }) {
   if (!receipts.length) throw new WorkflowError('receipt_required', 'صوّر الاستلام من العميل (صورة أو PDF) عشان يقفل الفسح.');
   return db.transaction(async (tx) => {
     const at = new Date().toISOString();
     const info = await tx.prepare(`UPDATE documents SET delivered_at = ?, unlocked_at = NULL, unlocked_by_user_id = NULL
       WHERE id = ? AND status = 'handed_to_courier' AND delivery_type = 'driver' AND delivered_at IS NULL`).run(at, docId);
     if (info.changes !== 1) throw new WorkflowError('status_changed', 'الفسح مو "مع السواق" (يمكن أكّد أحد التوصيل قبلك).');
-    const eventId = await addEvent(tx, { documentId: docId, type: 'status_change', from: 'handed_to_courier', to: 'handed_to_courier', userId: user.id, text: 'وصل للعميل — صورة الاستلام', at });
+    const eventId = await addEvent(tx, { documentId: docId, type: 'status_change', from: 'handed_to_courier', to: 'handed_to_courier', userId: user.id, text: 'وصل للعميل — صورة الاستلام', at, via });
     const attachmentIds = await attachments.attachToDocument(tx, { docId, eventId, files: receipts, userId: user.id });
     await notifications.enqueueForEvent(tx, { docId, eventType: 'delivered', eventId, attachmentIds });
     return { eventId };
