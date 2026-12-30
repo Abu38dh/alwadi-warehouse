@@ -1,5 +1,5 @@
 <%- include('partials/head') %>
-<%# صفحة الباركود: اللي ماسك ورقة الفسح يسجّل خطوته من جواله (بدون دخول) %>
+<%# صفحة الباركود: مسؤول المستودع يسجّل الخطوة الجاية من جواله %>
 <div class="scan-page">
   <div class="scan-head">
     <img class="scan-logo" src="/static/img/logo.png" alt="الوادي لقطع غيار السيارات" width="180" height="37">
@@ -24,6 +24,6 @@
   <% } else { %>
     <%- include('partials/step-forms', { urls: urls }) %>
   <% } %>
-  <p class="scan-note">هالصفحة لهالفسح بس. كل خطوة تنسجّل باسم اللي تختاره.</p>
+  <p class="scan-note">للفسح الجاي: صوّر باركود ورقته.</p>
 </div>
 <%- include('partials/foot') %>

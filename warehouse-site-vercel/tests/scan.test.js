@@ -1,5 +1,5 @@
 /**
- * باركود ورقة الفسح: /s/<الرمز> — اللي ماسك الورقة يسجّل خطوته من جواله بدون دخول.
+ * باركود ورقة الفسح: /s/<الرمز> — لمسؤول المستودع بس: يسجّل الخطوات من جواله.
  * التشغيل: npm test
  */
 const test = require('node:test');
@@ -25,7 +25,7 @@ async function world() {
     assert.ok(data.qr && data.qr.size > 20 && data.qr.bits.length === data.qr.size * data.qr.size, 'الباركود مع بيانات الطباعة');
     return doc(id).scan_token;
   };
-  /** جوال بدون دخول يرسل خطوة (مع صورة لو فيه) */
+  /** جوال المسؤول يرسل خطوة (مع صورة لو فيه) */
   const phonePost = async (phone, token, path, fields, { photo = false } = {}) => {
     const html = await phone.html(`/s/${token}`);
     const csrf = /name="_csrf" value="([^"]+)"/.exec(html)[1];
@@ -39,7 +39,7 @@ async function world() {
   return { site, admin, store, doc, events, tokenFor, phonePost };
 }
 
-test('الباركود: الفسح ينطبع أول ما يوصل، وكل خطوة تنسجّل من الجوال بدون دخول لين يقفل', async () => {
+test('الباركود: الفسح ينطبع أول ما يوصل، والمسؤول يسجّل كل خطوة من جواله لين يقفل', async () => {
   const w = await world();
   try {
     // الطباعة متاحة من أول ما يوصل (قبل بدء التجهيز)
@@ -56,13 +56,12 @@ test('الباركود: الفسح ينطبع أول ما يوصل، وكل خط
     assert.match(token, /^[A-Za-z0-9_-]{22}$/);
     assert.equal(await w.tokenFor(1), token, 'نفس الرمز كل مرة');
 
-    const phone = browser(w.site.base);
+    const phone = w.store;
     let html = await phone.html(`/s/${token}`);
     const csrf0 = /name="_csrf" value="([^"]+)"/.exec(html)[1];
     assert.match(html, /مين يجهّز هذا الفسح؟/);
     assert.match(html, /عميل 1/);
     assert.doesNotMatch(html, /pdf-data|سجل الفسح|2002/, 'ما يفتح الملف ولا السجل ولا فسح ثاني');
-    assert.doesNotMatch(html, /class="sidebar"/, 'بدون قائمة الموقع');
 
     // 1) العامل يسجّل إنه بدأ يجهّز
     let r = await w.phonePost(phone, token, 'advance', { expected_status: 'received', worker_name_new: 'عسكر' });
@@ -74,7 +73,7 @@ test('الباركود: الفسح ينطبع أول ما يوصل، وكل خط
     assert.match(html, /مين شيّك على الطلب؟/);
     const ev = w.events(1).find(e => e.to_status === 'preparing');
     assert.equal(ev.via, 'scan');
-    assert.equal(ev.user_id, null);
+    assert.ok(ev.user_id, 'باسم حساب المسؤول');
 
     // 2) المشيك + عدد الطرود
     r = await w.phonePost(phone, token, 'advance', { expected_status: 'preparing', checker_name_new: 'وليد', parcels_count: '3' });
@@ -103,7 +102,7 @@ test('الباركود: الفسح ينطبع أول ما يوصل، وكل خط
     assert.ok(w.doc(1).delivered_at);
     html = await phone.html(`/s/${token}`);
     assert.match(html, /الفسح مقفول/);
-    assert.doesNotMatch(html, /<form method="post"/, 'ما فيه أي خطوة بعد القفل');
+    assert.doesNotMatch(html, /action-card/, 'ما فيه أي خطوة بعد القفل');
 
     // بعد القفل: أي إرسال ما يغيّر شي
     const before = w.events(1).length;
@@ -123,7 +122,7 @@ test('الباركود: الفسح ينطبع أول ما يوصل، وكل خط
 test('الباركود: رمز غلط ما يفتح شي، والمخرج لازم يصوّر السند', async () => {
   const w = await world();
   try {
-    const phone = browser(w.site.base);
+    const phone = w.store;
     assert.equal((await phone.get('/s/notarealtokenxxxxxxxxx')).status, 404);
     assert.equal((await phone.get('/s/abc')).status, 404);
     assert.equal((await phone.postRaw('/s/notarealtokenxxxxxxxxx/advance', { expected_status: 'received', worker_name_new: 'س' })).status, 403, 'بدون رمز الصفحة مرفوض');
@@ -149,6 +148,37 @@ test('الباركود: رمز غلط ما يفتح شي، والمخرج لاز
     assert.equal(w.doc(2).status, 'handed_to_courier');
     assert.ok(w.doc(2).delivered_at, 'المخرج يقفل وقت التسليم');
     assert.match(await phone.html(`/s/${token}`), /الفسح مقفول/);
+  } finally {
+    await w.site.close();
+  }
+});
+
+test('الباركود لمسؤول المستودع بس: غيره ينطلب منه الدخول، ومسؤول فرع ثاني ما يفتح له', async () => {
+  const w = await world();
+  try {
+    const token = await w.tokenFor(1);
+    const guest = browser(w.site.base);
+    const r = await guest.get(`/s/${token}`);
+    assert.equal(r.status, 302);
+    assert.equal(r.headers.get('location'), '/login');
+    // بدون دخول ما تنسجّل أي خطوة، حتى برمز صفحة صحيح
+    const csrf = await guest.csrf('/login');
+    const p = await guest.postRaw(`/s/${token}/advance`, { expected_status: 'received', worker_name_new: 'س', _csrf: csrf });
+    assert.equal(p.headers.get('location'), '/login');
+    const fd = new FormData();
+    fd.append('_csrf', csrf); fd.append('delivery_type', 'driver'); fd.append('courier_name', 'س');
+    const h = await fetch(w.site.base + `/s/${token}/handover`, { method: 'POST', redirect: 'manual', headers: { cookie: guest.cookie() }, body: fd });
+    assert.equal(h.headers.get('location'), '/login');
+    assert.equal(w.doc(1).status, 'received');
+
+    // بعد الدخول يرجع لنفس الفسح
+    const login = await guest.post('/login', { username: 'store', password: 'test-password-1' });
+    assert.equal(login.headers.get('location'), `/s/${token}`);
+    assert.match(await guest.html(`/s/${token}`), /مين يجهّز هذا الفسح؟/);
+
+    // مسؤول فرع ثاني
+    const other = await loginAs(w.site, { username: 'riyadh', branch: 'الرياض' });
+    assert.equal((await other.get(`/s/${token}`)).status, 404);
   } finally {
     await w.site.close();
   }

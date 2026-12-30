@@ -1,4 +1,4 @@
-/* باركود الفسح (أول صفحة) + الكتابة على ورقة الفسح خطوة بخطوة: مين جهّز، مين راجع (المشيك)، مين أرسل (المخرج/السواق)، وعدد الطرود.
+/* باركود الفسح (كل صفحة) + الكتابة على ورقة الفسح خطوة بخطوة: مين جهّز، مين راجع (المشيك)، مين أرسل (المخرج/السواق)، وعدد الطرود.
    تنكتب على صورة آخر صفحة وقت العرض والطباعة (الملف الأصلي ما يتغيّر).
    ورقة "قائمة الفسوحات" فيها تحت الجدول: "قام بالتجهيز" و"قام بالمراجعة" و"قام بالارسال" — ترتيبها يختلف من نموذج
    لنموذج، فكل اسم ينكتب جنب خانته وين ما كانت. لو ما لقينا الخانات: سطر واحد أسفل الورقة.
@@ -103,7 +103,6 @@
       rows.forEach(function (r) {
         r.blocks.forEach(function (b) { taken.push({ x1: b.minX, x2: b.maxX, y1: b.y - b.h * 0.2, y2: b.y + b.h * 0.75 }); });
       });
-      if (canvas._qrBox) taken.push(canvas._qrBox);
       var size = 9;
       var labels = findLabels(rows);
       if (labels) {
@@ -180,95 +179,49 @@
 
 
   /**
-   * باركود الفسح على أول صفحة: يدوّر على مكان فاضي في الورقة (بدون كتابة ولا خطوط)
-   * من فوق أول، وبعدين تحت، وبعدين أي مكان. يرسم المربعات على صورة الصفحة.
+   * باركود الفسح: مكان ثابت في كل فسح وكل صفحة — الزاوية اليسار فوق، في شريط مخصص له.
+   * محتوى الصفحة يصغر شوي وينزل تحت الشريط، فالباركود ما يغطي كتابة مهما كبر الفسح.
+   * ينرسم بعد الأسماء (draw) لأن الصفحة كلها تنزل معه.
    * @param qr { size, bits } — مربعات الباركود ('1' = أسود)
    */
   function drawQr(page, canvas, viewport, qr) {
     if (!qr || !qr.size || !qr.bits || qr.bits.length !== qr.size * qr.size) return Promise.resolve(false);
     var ctx = canvas.getContext('2d');
-    var scale = viewport.scale;
     var W = canvas.width, H = canvas.height;
-    var QR = 58 * scale;                 // عرض الباركود (حوالي 2 سم)
-    var quiet = 3 * (QR / qr.size);      // هامش أبيض حوله (3 مربعات)
-    var cap = 9 * scale;                 // سطر "صوّرني" تحته
-    var gap = 4 * scale;                 // بعد عن أي كتابة أو خط
-    var CAPTION = 'صوّر لتسجيل خطوتك';
-    ctx.save();
-    ctx.font = 'bold ' + (7 * scale) + 'px ' + FONT;
-    var capW = ctx.measureText(CAPTION).width + 4 * scale;
-    ctx.restore();
-    // الصندوق بعرض الباركود أو السطر اللي تحته (الأعرض)، عشان ما يغطي كتابة جنبه
-    var boxW = Math.max(QR + quiet * 2, capW), boxH = QR + quiet * 2 + cap;
-    var qrX = (boxW - QR) / 2;
+    // المقاسات من عرض الورقة (A4 = 595 نقطة): نفس الحجم المطبوع لكل الفسوحات
+    var u = Math.min(W, H) / 595;
+    var m = Math.max(1, Math.round(62 * u / qr.size)); // مربع بعدد بكسلات صحيح: حواف واضحة للكاميرا
+    var size = m * qr.size;
+    var left = Math.round(28 * u), top = Math.round(20 * u);
+    var strip = top + size + Math.round(8 * u);
 
-    // خريطة الحبر: خلايا 2 نقطة، الخلية فيها حبر لو أي بكسل غامق
-    var cell = Math.max(2, Math.round(2 * scale));
-    var cols = Math.ceil(W / cell), rows = Math.ceil(H / cell);
-    var img = ctx.getImageData(0, 0, W, H).data;
-    var ink = new Uint8Array(cols * rows);
-    for (var y = 0; y < H; y++) {
-      var rowBase = (y / cell | 0) * cols;
-      for (var x = 0; x < W; x++) {
-        var i = (y * W + x) * 4;
-        if (img[i + 3] > 20 && img[i] * 0.3 + img[i + 1] * 0.59 + img[i + 2] * 0.11 < 225) ink[rowBase + (x / cell | 0)] = 1;
-      }
-    }
-    var sum = new Uint32Array((cols + 1) * (rows + 1));
-    for (var r = 0; r < rows; r++) {
-      var acc = 0;
-      for (var c = 0; c < cols; c++) {
-        acc += ink[r * cols + c];
-        sum[(r + 1) * (cols + 1) + c + 1] = sum[r * (cols + 1) + c + 1] + acc;
-      }
-    }
-    function inkIn(x0, y0, x1, y1) {
-      var c0 = Math.max(0, Math.floor(x0 / cell)), r0 = Math.max(0, Math.floor(y0 / cell));
-      var c1 = Math.min(cols, Math.ceil(x1 / cell)), r1 = Math.min(rows, Math.ceil(y1 / cell));
-      if (c1 <= c0 || r1 <= r0) return 0;
-      var w = cols + 1;
-      return sum[r1 * w + c1] - sum[r0 * w + c1] - sum[r1 * w + c0] + sum[r0 * w + c0];
-    }
-    var margin = 10 * scale;
-    var step = cell;
-    function fits(x, y) {
-      if (x < margin || y < margin || x + boxW > W - margin || y + boxH > H - margin) return false;
-      return inkIn(x - gap, y - gap, x + boxW + gap, y + boxH + gap) === 0;
-    }
-    function scan(yFrom, yTo, dir) {
-      for (var y = yFrom; dir > 0 ? y <= yTo : y >= yTo; y += dir * step) {
-        for (var x = margin; x + boxW <= W - margin; x += step) if (fits(x, y)) return [x, y];
-      }
-      return null;
-    }
-    // فوق الورقة (الربع الأول)، وبعدين تحت، وبعدين الوسط
-    var spot = scan(margin, H * 0.25, 1) || scan(H - margin - boxH, H * 0.7, -1) || scan(H * 0.25, H * 0.7, 1);
-    if (!spot) spot = [margin, margin];
-
-    var x0 = spot[0], y0 = spot[1];
+    var copy = document.createElement('canvas');
+    copy.width = W; copy.height = H;
+    copy.getContext('2d').drawImage(canvas, 0, 0);
+    var k = (H - strip) / H;
     ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(x0, y0, boxW, boxH);
+    ctx.fillRect(0, 0, W, H);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(copy, (W - W * k) / 2, strip, W * k, H * k);
+    copy.width = copy.height = 0; // ذاكرة الجوال
+
     ctx.fillStyle = '#000000';
-    var m = QR / qr.size;
-    for (var rr = 0; rr < qr.size; rr++) {
-      for (var cc = 0; cc < qr.size; cc++) {
-        if (qr.bits.charCodeAt(rr * qr.size + cc) === 49) {
-          // المربعات متلاصقة بدون خطوط بيضاء بينها
-          ctx.fillRect(Math.floor(x0 + qrX + cc * m), Math.floor(y0 + quiet + rr * m), Math.ceil(m) + 0.5, Math.ceil(m) + 0.5);
-        }
+    for (var r = 0; r < qr.size; r++) {
+      for (var c = 0; c < qr.size; c++) {
+        if (qr.bits.charAt(r * qr.size + c) === '1') ctx.fillRect(left + c * m, top + r * m, m, m);
       }
     }
     ctx.fillStyle = INK;
-    ctx.font = 'bold ' + (7 * scale) + 'px ' + FONT;
     ctx.direction = 'rtl';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText(CAPTION, x0 + boxW / 2, y0 + quiet * 2 + QR + cap * 0.75);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold ' + 10 * u + 'px ' + FONT;
+    ctx.fillText('باركود مسؤول المستودع', left + size + 14 * u, top + size / 2 - 8 * u);
+    ctx.font = 9 * u + 'px ' + FONT;
+    ctx.fillText('صوّره بالجوال وسجّل الخطوة', left + size + 14 * u, top + size / 2 + 8 * u);
     ctx.restore();
-    // مكان الباركود (بإحداثيات الـ PDF) عشان الأسماء ما تنكتب فوقه
-    var a = viewport.convertToPdfPoint(x0, y0 + boxH), b = viewport.convertToPdfPoint(x0 + boxW, y0);
-    canvas._qrBox = { x1: Math.min(a[0], b[0]), x2: Math.max(a[0], b[0]), y1: Math.min(a[1], b[1]), y2: Math.max(a[1], b[1]) };
     return Promise.resolve(true);
   }
 

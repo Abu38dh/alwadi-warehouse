@@ -1,7 +1,7 @@
 /**
  * باركود ورقة الفسح: /s/<الرمز>
- * اللي ماسك الورقة (المجهّز، المشيك، المخرج، السواق) يصوّر الباركود بجواله، تفتح له خطوة الفسح الجاية بس،
- * يضغط اسمه وخلاص — بدون تسجيل دخول. الرمز ما يفتح إلا هالفسح، ويوقف أول ما يقفل الفسح.
+ * لمسؤول المستودع (والإدارة) بس: يصوّر الباركود بجواله وهو داخل بحسابه، تفتح له خطوة الفسح الجاية، ويسجّلها.
+ * غير المسجّل ينطلب منه الدخول ثم يرجع لنفس الفسح، ومسؤول فرع ثاني ما يفتح له. ما فيه خطوة بعد ما يقفل الفسح.
  * ما فيه ملف الفسح ولا سجله ولا أي فسح ثاني. الخطوة تنسجّل في السجل "بالباركود".
  */
 const express = require('express');
@@ -11,12 +11,17 @@ const { audit } = require('../db');
 const attachments = require('../services/attachments');
 const workflow = require('../services/workflow');
 const people = require('../services/people');
+const docs = require('../services/documents');
 const scan = require('../services/scan');
-
-const SCAN_USER = { id: null };
 
 function scanRouter({ config, db }) {
   const router = express.Router();
+  // بدون دخول: صفحة الدخول، وبعدها يرجع لنفس الفسح
+  router.use('/:token', (req, res, next) => {
+    if (req.user) return next();
+    if (req.method === 'GET' && scan.TOKEN_RE.test(req.params.token)) req.session.scanNext = `/s/${req.params.token}`;
+    res.redirect('/login');
+  });
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: attachments.MAX_BYTES, files: attachments.MAX_FILES, fields: 30, parts: 40 } });
   const receiveFiles = (req, res, next) => {
     if (!/^multipart\/form-data/i.test(req.get('content-type') || '')) return next();
@@ -29,12 +34,12 @@ function scanRouter({ config, db }) {
     });
   };
 
-  const notFound = (res) => res.status(404).render('error', { title: 'الباركود غير صالح', message: 'هذا الباركود ما يفتح أي فسح. تأكد إنك صوّرت باركود ورقة الفسح.' });
+  const notFound = (res) => res.status(404).render('error', { title: 'الباركود غير صالح', message: 'هذا الباركود ما يفتح فسح من فرعك. تأكد إنك صوّرت باركود ورقة الفسح.' });
 
   /** الفسح صاحب الرمز (أو صفحة "غير صالح") */
   async function load(req, res) {
     const doc = await scan.findByToken(db, req.params.token);
-    if (!doc) { notFound(res); return null; }
+    if (!docs.canView(req.user, doc)) { notFound(res); return null; }
     return doc;
   }
 
@@ -70,7 +75,7 @@ function scanRouter({ config, db }) {
       try {
         const message = await handler(req, doc);
         if (message) flash(req, 'success', message);
-        await audit(db, { userId: null, action: 'scan_step', details: `#${doc.id}`, ip: req.ip });
+        await audit(db, { userId: req.user.id, action: 'scan_step', details: `#${doc.id}`, ip: req.ip });
       } catch (err) {
         if (!(err instanceof workflow.WorkflowError) && !(err instanceof attachments.AttachmentError)) throw err;
         flash(req, err.code === 'status_changed' ? 'warn' : 'danger', err.message);
@@ -82,7 +87,7 @@ function scanRouter({ config, db }) {
   router.post('/:token/advance', step(async (req, doc) => {
     const workerName = String(req.body.worker_name_new || '').trim() || String(req.body.worker_name || '').trim();
     const checkerName = String(req.body.checker_name_new || '').trim() || String(req.body.checker_name || '').trim();
-    const result = await workflow.advance(db, { docId: doc.id, expectedStatus: String(req.body.expected_status || ''), user: SCAN_USER, workerName, checkerName, parcels: req.body.parcels_count, via: 'scan' });
+    const result = await workflow.advance(db, { docId: doc.id, expectedStatus: String(req.body.expected_status || ''), user: req.user, workerName, checkerName, parcels: req.body.parcels_count, via: 'scan' });
     return result.to === 'preparing' ? `تم: ${result.worker.name} بدأ يجهّز الطلب.` : `تم: ${result.worker.name} شيّك على الطلب.`;
   }));
 
@@ -91,7 +96,7 @@ function scanRouter({ config, db }) {
     const needsReceipt = !!(workflow.DELIVERY_TYPES[deliveryType] && workflow.DELIVERY_TYPES[deliveryType].needsReceipt);
     const hasFiles = (req.files || []).some(f => f && f.buffer && f.buffer.length);
     const receipts = needsReceipt || hasFiles ? await attachments.storeFiles(db, config, req.files) : [];
-    const result = await workflow.handOver(db, { docIds: [doc.id], courierId: req.body.courier_id, courierName: req.body.courier_name, deliveryType, user: SCAN_USER, receipts, via: 'scan' });
+    const result = await workflow.handOver(db, { docIds: [doc.id], courierId: req.body.courier_id, courierName: req.body.courier_name, deliveryType, user: req.user, receipts, via: 'scan' });
     if (!result.done.length) throw new workflow.WorkflowError('status_changed', 'حالة الفسح تغيّرت (يمكن انسلّم من قبل).');
     return `تم: الطلب انسلّم لل${result.deliveryLabel} ${result.courier.name}.`;
   }));
@@ -99,7 +104,7 @@ function scanRouter({ config, db }) {
   router.post('/:token/delivered', receiveFiles, requireCsrf, step(async (req, doc) => {
     if (!(req.files || []).some(f => f && f.buffer && f.buffer.length)) throw new workflow.WorkflowError('receipt_required', 'صوّر الاستلام من العميل عشان يقفل الفسح.');
     const receipts = await attachments.storeFiles(db, config, req.files);
-    await workflow.confirmDelivery(db, { docId: doc.id, user: SCAN_USER, receipts, via: 'scan' });
+    await workflow.confirmDelivery(db, { docId: doc.id, user: req.user, receipts, via: 'scan' });
     return 'تم التوصيل: الطلب وصل للعميل وانقفل الفسح.';
   }));
 

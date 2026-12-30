@@ -148,7 +148,7 @@ function createApp({ config, db }) {
   app.use(authRouter({ config, db }));
   // لوحة الإدارة انشالت: الروابط القديمة تفتح الفسوحات
   app.get('/dashboard', (req, res) => res.redirect(auth.homeFor(req.user)));
-  // باركود ورقة الفسح: بدون تسجيل دخول (الرمز السري هو المفتاح)
+  // باركود ورقة الفسح: لمسؤول المستودع والإدارة (يحتاج دخول)
   app.use('/s', scanRouter({ config, db }));
   app.use('/documents', documentsRouter({ config, db }));
   app.use('/handover', handoverRouter({ config, db }));

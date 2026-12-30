@@ -113,9 +113,11 @@ function authRouter({ config, db }) {
     await auth.releaseAttempt(db, iKey);
     if (!isSuper) await auth.clearFailures(db, uKey);
 
+    // جاي من باركود ورقة فسح: يرجع لنفس الفسح بعد الدخول (الرابط داخلي ومحفوظ عندنا)
+    const next = req.session.scanNext;
     await startSession(req, user.id);
     await audit(db, { userId: user.id, action: 'login', ip: req.ip });
-    res.redirect(auth.homeFor(user));
+    res.redirect(next && /^\/s\/[A-Za-z0-9_-]{20,40}$/.test(next) ? next : auth.homeFor(user));
   });
 
   router.post('/logout', (req, res, next) => {

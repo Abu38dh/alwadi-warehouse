@@ -297,11 +297,9 @@
       return page.render({ canvas: canvas, viewport: viewport }).promise.then(function () {
         if (!window.ClearanceStamp) return;
         var fail = function (e) { if (window.console) console.error(e); };
-        // باركود الفسح على أول صفحة، والأسماء وعدد الطرود على آخر صفحة (stamp.js)
-        var p = n === 1 && qr ? window.ClearanceStamp.drawQr(page, canvas, viewport, qr).catch(fail) : Promise.resolve();
-        return p.then(function () {
-          if (stamp && n === pdf.numPages) return window.ClearanceStamp.draw(page, canvas, viewport, stamp).catch(fail);
-        });
+        // الأسماء وعدد الطرود على آخر صفحة، وبعدها الباركود على كل صفحة (stamp.js)
+        var p = stamp && n === pdf.numPages ? window.ClearanceStamp.draw(page, canvas, viewport, stamp).catch(fail) : Promise.resolve();
+        return p.then(function () { if (qr) return window.ClearanceStamp.drawQr(page, canvas, viewport, qr); }).catch(fail);
       }).then(function () {
         return new Promise(function (resolve, reject) {
           canvas.toBlob(function (blob) { if (blob) resolve(blob); else reject(new Error('canvas')); }, 'image/png');
