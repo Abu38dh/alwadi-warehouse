@@ -53,7 +53,7 @@
 
   // ---------- الخطأ يطلع تحت الخانة نفسها (مو فوق الصفحة) ----------
   var ALERT_SVG = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>';
-  function errorAnchor(el) { return (el.closest && (el.closest('.receipt-pick') || (el.type === 'radio' && el.closest('.choices')))) || el; }
+  function errorAnchor(el) { return (el.closest && (el.closest('.receipt-pick') || (el.type === 'radio' && el.closest('.choices')) || el.closest('details[data-new-name]:not([open])'))) || el; }
   function errorBox(text) {
     var p = document.createElement('p');
     p.className = 'field-error';
@@ -191,6 +191,23 @@
     if (!radio || radio.type !== 'radio' || !radio.checked) return;
     var text = document.querySelector('[data-pairs-with="' + radio.name + '"]');
     if (text) text.value = '';
+  });
+
+  // زر "إضافة اسم جديد": يفتح الخانة ويجهّزها للكتابة، واختيار اسم من القائمة يقفلها
+  document.addEventListener('click', function (event) {
+    var btn = event.target.closest ? event.target.closest('[data-new-name] > summary') : null;
+    if (!btn) return;
+    var box = btn.parentNode;
+    var field = box.querySelector('input');
+    clearFieldError(field);
+    if (box.open) field.value = '';
+    else setTimeout(function () { field.focus(); }, 0);
+  });
+  document.addEventListener('change', function (event) {
+    var el = event.target;
+    if (!el || el.type !== 'radio' || !el.form || !el.checked) return;
+    var text = el.form.querySelector('[data-new-name] [data-pairs-with="' + el.name + '"]');
+    if (text) text.closest('[data-new-name]').open = false;
   });
 
   // الرجوع للصفحة من سجل المتصفح: الأزرار ترجع تشتغل
@@ -546,8 +563,12 @@
     });
     var picked = form.querySelector('input[data-courier-kind]:checked');
     if (picked && (!checked || picked.getAttribute('data-courier-kind') !== checked.value)) picked.checked = false;
-    var newLabel = form.querySelector('[data-courier-new-label]');
-    if (newLabel) newLabel.textContent = shown ? 'أو اكتب اسم جديد:' : 'اكتب الاسم:';
+    // ما فيه أسماء محفوظة لهالنوع: خانة الاسم تنفتح لحالها
+    var adder = form.querySelector('[data-new-name]');
+    if (adder && checked && adder.getAttribute('data-for') !== checked.value) {
+      adder.setAttribute('data-for', checked.value);
+      adder.open = !shown || !!String(adder.querySelector('input').value).trim();
+    }
   }
   // اختيار اسم من القائمة يختار نوعه (مخرج/سواق) تلقائياً
   document.addEventListener('change', function (event) {

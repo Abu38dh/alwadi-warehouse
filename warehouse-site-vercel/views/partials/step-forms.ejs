@@ -30,11 +30,16 @@
           </label>
         <% }) %>
       </div>
-      <label for="worker_name_new" class="field-label">أو اكتب اسم جديد:</label>
-    <% } else { %>
-      <label for="worker_name_new" class="field-label">اسم اللي يجهّز الطلب:</label>
     <% } %>
-    <input class="input" id="worker_name_new" name="worker_name_new" type="text" maxlength="60" autocomplete="off" placeholder="اكتب الاسم" data-pairs-with="worker_name" data-need="اختر اسم اللي يجهّز الطلب أو اكتبه.">
+    <%# زر "إضافة اسم جديد" يفتح الخانة. ما فيه أسماء محفوظة: الخانة مفتوحة من البداية %>
+    <details class="new-name" data-new-name<%= workers.length ? '' : ' open' %>>
+      <summary class="btn btn-ghost"><%- icon('plus') %> إضافة اسم جديد</summary>
+      <div class="new-name-box">
+        <label for="worker_name_new" class="field-label">اسم اللي يجهّز الطلب:</label>
+        <input class="input" id="worker_name_new" name="worker_name_new" type="text" maxlength="60" autocomplete="off" placeholder="اكتب الاسم" data-pairs-with="worker_name" data-need="اختر اسم اللي يجهّز الطلب، أو أضف اسم جديد.">
+        <p class="new-name-hint"><%- icon('check') %> الاسم ينحفظ على طول، وتلقاه في القائمة المرة الجاية.</p>
+      </div>
+    </details>
     <button type="submit" class="btn btn-primary btn-block btn-big"><%- icon('package') %> بدء التجهيز</button>
   </form>
 <% } else if (doc.status === 'preparing') { %>
@@ -54,11 +59,16 @@
           </label>
         <% }) %>
       </div>
-      <label for="checker_name_new" class="field-label">أو اكتب اسم المشيك:</label>
-    <% } else { %>
-      <label for="checker_name_new" class="field-label">اسم المشيك:</label>
     <% } %>
-    <input class="input" id="checker_name_new" name="checker_name_new" type="text" maxlength="60" autocomplete="off" placeholder="اكتب الاسم" data-pairs-with="checker_name" data-need="اختر اسم المشيك أو اكتبه.">
+    <%# زر "إضافة اسم جديد" يفتح الخانة. ما فيه أسماء محفوظة: الخانة مفتوحة من البداية %>
+    <details class="new-name" data-new-name<%= checkers.length ? '' : ' open' %>>
+      <summary class="btn btn-ghost"><%- icon('plus') %> إضافة اسم جديد</summary>
+      <div class="new-name-box">
+        <label for="checker_name_new" class="field-label">اسم المشيك:</label>
+        <input class="input" id="checker_name_new" name="checker_name_new" type="text" maxlength="60" autocomplete="off" placeholder="اكتب الاسم" data-pairs-with="checker_name" data-need="اختر اسم المشيك، أو أضف اسم جديد.">
+        <p class="new-name-hint"><%- icon('check') %> الاسم ينحفظ على طول، وتلقاه في القائمة المرة الجاية.</p>
+      </div>
+    </details>
     <label for="parcels_count" class="field-label">عدد الطرود:</label>
     <input class="input input-short" id="parcels_count" name="parcels_count" type="number" inputmode="numeric" min="1" max="999" step="1" required placeholder="مثال: 3" data-need="اكتب عدد الطرود.">
     <button type="submit" class="btn btn-success btn-block btn-big"><%- icon('clipboardCheck') %> تمت المراجعة</button>
@@ -97,8 +107,15 @@
         <% }) %>
       </div>
     <% }) %>
-    <label for="courier_name" class="field-label" data-courier-new-label><%= couriers.length ? 'أو اكتب اسم جديد:' : 'الاسم:' %></label>
-    <input class="input" id="courier_name" name="courier_name" type="text" maxlength="80" autocomplete="off" placeholder="اكتب الاسم" data-pairs-with="courier_id" data-need="اختر الاسم أو اكتبه.">
+    <%# زر "إضافة اسم جديد" يفتح الخانة. ما فيه أسماء محفوظة: الخانة مفتوحة من البداية %>
+    <details class="new-name" data-new-name<%= couriers.length ? '' : ' open' %>>
+      <summary class="btn btn-ghost"><%- icon('plus') %> إضافة اسم جديد</summary>
+      <div class="new-name-box">
+        <label for="courier_name" class="field-label">الاسم:</label>
+        <input class="input" id="courier_name" name="courier_name" type="text" maxlength="80" autocomplete="off" placeholder="اكتب الاسم" data-pairs-with="courier_id" data-need="اختر الاسم، أو أضف اسم جديد.">
+        <p class="new-name-hint"><%- icon('check') %> الاسم ينحفظ على طول، وتلقاه في القائمة المرة الجاية.</p>
+      </div>
+    </details>
     </div>
     <%# سند التسليم (إجباري): يصوّره من الجوال أو يختار ملف — ويروح مع رسالة الشحن لقروب العميل %>
     <div data-receipt-box>

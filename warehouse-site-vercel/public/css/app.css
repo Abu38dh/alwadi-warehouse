@@ -1164,3 +1164,13 @@ details + details { margin-top: 2px; }
 .scan-done li { display: inline-flex; gap: 6px; align-items: center; justify-content: center; }
 .scan-done .icon { width: 16px; height: 16px; color: var(--success); }
 .scan-note { text-align: center; color: var(--muted); font-size: .82rem; margin: 0; }
+
+/* زر "إضافة اسم جديد": يفتح خانة الكتابة تحته */
+.new-name { margin: 10px 0 14px; }
+.new-name > summary { list-style: none; border-style: dashed; }
+.new-name > summary::-webkit-details-marker { display: none; }
+.new-name[open] > summary { display: none; }
+.new-name-box { padding: 12px 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); }
+.new-name-box .field-label { margin-top: 0; }
+.new-name-hint { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 0.88rem; color: var(--success); }
+.choices.is-invalid + .new-name, .new-name.is-invalid > summary { border-color: var(--danger); }
