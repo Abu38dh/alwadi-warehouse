@@ -359,6 +359,14 @@ select.input { appearance: auto; cursor: pointer; }
 .inline-add .input { flex: 1; min-width: 0; }
 .inline-add .btn { flex: none; }
 .inline-add .input-compact { flex: 0 1 9.5rem; }
+/* رسالة الخطأ: سطر كامل تحت الخانات (مو جنبها، عشان ما تعصرها) */
+.inline-add:has(> .field-error) { flex-wrap: wrap; }
+.inline-add > .field-error { order: 1; flex: 1 0 100%; margin: 0; font-size: 0.92rem; }
+.inline-add > .field-error + .field-error { margin-top: -4px; }
+/* الاسم في سطر لحاله، وتحته النوع والفرع والزر */
+.inline-add-rows { flex-wrap: wrap; }
+.inline-add-rows > input.input { flex: 1 1 100%; }
+.inline-add-rows > select.input { flex: 1 1 8rem; white-space: nowrap; }
 @media (max-width: 480px) {
   .inline-add { flex-wrap: wrap; }
   .inline-add .input:not(.input-compact) { flex: 1 1 100%; }
