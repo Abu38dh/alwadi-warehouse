@@ -177,7 +177,7 @@ function documentsRouter({ config, db }) {
     const checkerName = String(req.body.checker_name_new || '').trim() || String(req.body.checker_name || '').trim();
     const result = await workflow.advance(db, { docId: doc.id, expectedStatus: String(req.body.expected_status || ''), user: req.user, workerName, checkerName, parcels: req.body.parcels_count });
     if (!result.worker) return null;
-    return result.to === 'preparing' ? `بدأ التجهيز — يجهّزه ${result.worker.name}. اطبع الفسح الحين وعليه اسمه.` : `تمت المراجعة — المشيك ${result.worker.name}.`;
+    return result.to === 'preparing' ? `بدأ التجهيز — يجهّزه ${result.worker.name}.` : `تمت المراجعة — المشيك ${result.worker.name}.`;
   }));
 
   // الإدارة تصحح رقم العميل (فسح بياناته ناقصة أو رقم عميله غلط)
@@ -235,8 +235,8 @@ function documentsRouter({ config, db }) {
   // الكتابة على الورقة تنضاف خطوة بخطوة: بدء التجهيز = اسم المجهّز، تمت المراجعة = المشيك وعدد الطرود،
   // التسليم = المخرج/السواق. والتصحيح لورا يمسح بيانات الخطوة الملغاة، فتختفي من الورقة
   const STAGE_ORDER = { received: 0, preparing: 1, prepared: 2, handed_to_courier: 3 };
-  // الفسح ما ينطبع (ولا يتنزّل) إلا بعد ما ينعطى لموظف (بدء التجهيز)، عشان يطلع اسمه على الورقة
-  const canPrint = (doc) => !!doc && (STAGE_ORDER[doc.status] || 0) >= 1;
+  // الفسح ينطبع ويتنزّل من أول ما يوصل. لو انطبع بعد بدء التجهيز يطلع عليه اسم المجهّز
+  const canPrint = (doc) => !!doc;
   function paperStamp(doc) {
     const stage = doc ? STAGE_ORDER[doc.status] || 0 : 0;
     if (!stage) return null;
@@ -293,11 +293,6 @@ function documentsRouter({ config, db }) {
   router.get('/:id/pdf', async (req, res, next) => {
     const found = await findFile(req);
     if (!found) return next();
-    // الإدارة تنزّل الملف الأصلي متى ما بغت (للأرشيف)، والمستودع بعد ما ينعطى لموظف بس
-    if (!canPrint(found.doc) && req.user.role !== 'admin') {
-      flash(req, 'warn', 'الفسح ما ينطبع ولا يتنزّل إلا بعد ما تعطيه لموظف: اختر اسمه واضغط "بدء التجهيز".');
-      return res.redirect('/documents/' + found.id);
-    }
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `${req.query.download ? 'attachment' : 'inline'}; filename="document-${found.id}-v${found.file.version}.pdf"`,

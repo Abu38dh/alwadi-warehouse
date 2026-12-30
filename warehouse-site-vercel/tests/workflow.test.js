@@ -648,28 +648,20 @@ test('المخرج والسواق: كل اسم بنوعه، وما ينستخد�
   } finally { await w.site.close(); }
 });
 
-test('الفسح ما ينطبع ولا يتنزّل للمستودع إلا بعد ما ينعطى لموظف (بدء التجهيز)', async () => {
+test('الفسح ينطبع ويتنزّل للمستودع والإدارة من أول ما يوصل، بدون اختيار اسم', async () => {
   const w = await world();
   try {
-    let page = await w.store.html('/documents/1');
-    assert.doesNotMatch(page, /data-print-pdf/);
-    assert.match(page, /الطباعة بعد ما تعطيه لموظف/);
-    let viewer = await w.store.html('/documents/1/view');
-    assert.doesNotMatch(viewer, /data-print-pdf|download=1/);
-    assert.match(viewer, /class="viewer-pages no-print"/);
-    const blocked = await w.store.get('/documents/1/pdf?download=1');
-    assert.equal(blocked.status, 302, 'التنزيل ممنوع قبل ما ينعطى لموظف');
-    assert.match((await w.admin.get('/documents/1/pdf?download=1')).headers.get('content-disposition'), /^attachment/, 'الإدارة تنزّل الأصل للأرشيف');
-    assert.doesNotMatch(await w.admin.html('/documents/1'), /data-print-pdf/, 'ولا الإدارة تطبع قبل');
-
-    const r = await w.store.postAndFollow('/documents/1/advance', { expected_status: 'received', worker_name_new: 'أحمد' }, '/documents/1');
-    assert.match(r.html, /اطبع الفسح الحين وعليه اسمه/);
-    page = await w.store.html('/documents/1');
-    assert.match(page, /data-print-pdf/);
-    viewer = await w.store.html('/documents/1/view');
-    assert.match(viewer, /data-print-pdf/);
-    assert.doesNotMatch(viewer, /no-print/);
-    assert.equal((await w.store.get('/documents/1/pdf?download=1')).status, 200);
+    for (const b of [w.store, w.admin]) {
+      const page = await b.html('/documents/1');
+      assert.match(page, /data-print-pdf/);
+      assert.doesNotMatch(page, /الطباعة بعد ما تعطيه لموظف/);
+      const viewer = await b.html('/documents/1/view');
+      assert.match(viewer, /data-print-pdf/);
+      assert.match(viewer, /download=1/);
+      assert.doesNotMatch(viewer, /no-print|ما ينطبع إلا/);
+      assert.equal((await b.get('/documents/1/pdf?download=1')).status, 200);
+    }
+    assert.equal(w.doc(1).status, 'received', 'الطباعة ما تغيّر الحالة');
   } finally { await w.site.close(); }
 });
 
