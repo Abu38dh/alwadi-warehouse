@@ -68,7 +68,7 @@ test('الباركود: الفسح ينطبع أول ما يوصل، والمس�
     // 1) العامل يسجّل إنه بدأ يجهّز
     let r = await w.phonePost(phone, token, 'advance', { expected_status: 'received', worker_name_new: 'عسكر' });
     assert.equal(r.status, 302);
-    assert.equal(r.headers.get('location'), `/s/${token}`);
+    assert.equal(r.headers.get('location'), `/s/${token}?open=1`);
     assert.equal(w.doc(1).status, 'preparing');
     html = await phone.html(`/s/${token}`);
     assert.match(html, /عسكر بدأ يجهّز الطلب/);
@@ -230,4 +230,31 @@ test('باركود العرض: نفس الورقة كل تصويرة تفتح ف
     assert.equal((await owner.get(`/s/${paper}`)).status, 200);
     assert.equal(count(), 2);
   } finally { await site.close(); }
+});
+
+test('الجوال: المستودع يشوف نفس الصفحة المختصرة من القائمة ومن الباركود، وفيها الملاحظة والنقص', async () => {
+  const w = await world();
+  try {
+    const ua = { headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile Safari/537.36' } };
+    const r = await w.store.get('/documents/1', ua);
+    assert.equal(r.status, 302);
+    const url = r.headers.get('location');
+    const token = w.doc(1).scan_token;
+    assert.equal(url, `/s/${token}?open=1`);
+    const body = (h) => h.slice(h.indexOf('scan-page'));
+    const strip = (h) => body(h).replace(/value="[^"]{20,}"/g, '');
+    assert.equal(strip(await w.store.html(url)), strip(await w.store.html(`/s/${token}`)), 'نفس الصفحة');
+    assert.equal((await w.store.get('/documents/1?full=1', ua)).status, 200, 'التفاصيل من رابطها');
+    assert.equal((await w.store.get('/documents/1')).status, 200, 'الكمبيوتر: الصفحة الكاملة');
+    assert.equal((await w.admin.get('/documents/1', ua)).status, 200, 'الإدارة: الصفحة الكاملة');
+
+    let p = await w.store.postAndFollow(`/s/${token}/notes`, { kind: 'note', text: 'ملاحظة جوال' }, url);
+    assert.match(p.html, /تمت إضافة الملاحظة/);
+    p = await w.store.postAndFollow(`/s/${token}/notes`, { kind: 'shortage', text: 'ناقص فلتر' }, url);
+    assert.match(p.html, /نواقص مفتوحة \(1\)[\s\S]*ناقص فلتر/);
+    const sid = w.events(1).find(e => e.type === 'shortage').id;
+    p = await w.store.postAndFollow(`/s/${token}/shortages/${sid}/close`, { resolution: 'وصل' }, url);
+    assert.match(p.html, /تم إقفال النقص/);
+    assert.doesNotMatch(p.html, /نواقص مفتوحة/);
+  } finally { await w.site.close(); }
 });

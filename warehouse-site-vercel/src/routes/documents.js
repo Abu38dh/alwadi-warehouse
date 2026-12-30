@@ -131,6 +131,12 @@ function documentsRouter({ config, db }) {
       }
       return next();
     }
+    // المستودع من الجوال: دايم الصفحة المختصرة نفسها (صفحة الباركود)، من القائمة أو من التصوير.
+    // الكاملة من رابط "التفاصيل" (full=1)، وللفسح اللي فتحته الإدارة (يحتاج نموذج التصحيح)
+    if (req.user.role !== 'admin' && !req.query.full && !doc.unlocked_at && /Mobi|Android/i.test(req.get('user-agent') || '')) {
+      if (res.locals.flash) req.session.flash = res.locals.flash;
+      return res.redirect(`/s/${await scan.ensureToken(db, doc.id)}?open=1`);
+    }
     const [events, files, atts, shortages, workers, couriers, customerMessages] = await Promise.all([
       docs.getEvents(db, doc.id),
       docs.getFiles(db, doc.id),

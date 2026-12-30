@@ -49,10 +49,12 @@ function scanRouter({ config, db }) {
     if (!doc) return;
     res.set('Cache-Control', 'private, no-store');
     // ورقة العرض: كل تصويرة تفتح فسح جديد من أول خطوة
-    const freshId = await demoScan.freshCopy(db, config, doc);
+    // (open=1: مفتوح من الموقع أو بعد خطوة، مو تصويرة)
+    const freshId = req.query.open === '1' ? null : await demoScan.freshCopy(db, config, doc);
     if (freshId) return res.redirect(`/s/${await scan.ensureToken(db, freshId)}`);
     res.set('X-Robots-Tag', 'noindex');
-    const [workers, couriers] = await Promise.all([
+    const [shortages, workers, couriers] = await Promise.all([
+      workflow.listShortages(db, doc.id),
       doc.status === 'received' || doc.status === 'preparing' ? people.listWorkers(db, { activeOnly: true, branch: doc.branch }) : [],
       doc.status === 'prepared' ? people.listCouriers(db, { activeOnly: true, branch: doc.branch }) : []
     ]);
@@ -64,6 +66,8 @@ function scanRouter({ config, db }) {
       couriers,
       // الفسح المقفول (أو المسلّم للمخرج): ما فيه خطوة، بس يقول وش صار
       locked: !!doc.closed,
+      openShortages: shortages.filter(s => !s.closed_event_id),
+      base,
       urls: { advance: `${base}/advance`, handover: `${base}/handover`, delivered: `${base}/delivered` }
     });
   });
@@ -73,7 +77,7 @@ function scanRouter({ config, db }) {
     return async (req, res) => {
       const doc = await load(req, res);
       if (!doc) return;
-      const back = `/s/${encodeURIComponent(req.params.token)}`;
+      const back = `/s/${encodeURIComponent(req.params.token)}?open=1`;
       if (doc.closed) { flash(req, 'warn', 'الفسح مقفول: ما فيه خطوة تتسجّل.'); return res.redirect(back); }
       if (req.uploadError) { flash(req, 'danger', req.uploadError); return res.redirect(back); }
       try {
@@ -110,6 +114,21 @@ function scanRouter({ config, db }) {
     const receipts = await attachments.storeFiles(db, config, req.files);
     await workflow.confirmDelivery(db, { docId: doc.id, user: req.user, receipts, via: 'scan' });
     return 'تم التوصيل: الطلب وصل للعميل وانقفل الفسح.';
+  }));
+
+  // ملاحظة أو نقص (ما يغيّرون الحالة)
+  router.post('/:token/notes', step(async (req, doc) => {
+    if (req.body.kind === 'shortage') {
+      await workflow.addShortage(db, { docId: doc.id, text: req.body.text, user: req.user });
+      return 'تم تسجيل النقص. يبقى مفتوحاً لين ينقفل.';
+    }
+    await workflow.addNote(db, { docId: doc.id, text: req.body.text, user: req.user });
+    return 'تمت إضافة الملاحظة.';
+  }));
+
+  router.post('/:token/shortages/:eventId/close', step(async (req, doc) => {
+    await workflow.closeShortage(db, { docId: doc.id, shortageEventId: Number(req.params.eventId) || null, resolution: req.body.resolution, user: req.user });
+    return 'تم إقفال النقص.';
   }));
 
   return router;
