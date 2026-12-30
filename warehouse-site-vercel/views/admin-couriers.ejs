@@ -10,10 +10,10 @@
   <div class="dash-col">
     <section class="card">
       <div class="card-title"><span class="card-icon tone-preparing"><%- icon('package') %></span><h2>الموظفون (اللي يجهّزون الفسوحات)</h2></div>
-      <form method="post" action="/admin/workers" class="inline-add" data-once>
+      <form method="post" action="/admin/workers" class="inline-add inline-add-rows" data-once>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <label for="new-worker" class="sr-only">اسم الموظف</label>
-        <input class="input" id="new-worker" name="name" type="text" maxlength="60" placeholder="اسم موظف جديد" required>
+        <input class="input" id="new-worker" name="name" type="text" maxlength="60" placeholder="اسم موظف جديد" required data-need="اكتب اسم الموظف.">
         <%- include('partials/branch-select', { id: 'new-worker-branch', current: branchNames.length === 1 ? branchNames[0] : null, compact: true }) %>
         <button type="submit" class="btn btn-primary"><%- icon('plus') %> إضافة</button>
       </form>
@@ -53,12 +53,12 @@
     <section class="card">
       <div class="card-title"><span class="card-icon tone-handed"><%- icon('truck') %></span><h2>المخرجين والسواقين</h2></div>
       <p class="card-sub">كل اسم يا مخرج (يرفع سند التسليم) يا سواق (اسمه بس)، ويطلع وقت التسليم تحت نوعه بس.</p>
-      <form method="post" action="/admin/couriers" class="inline-add" data-once>
+      <form method="post" action="/admin/couriers" class="inline-add inline-add-rows" data-once>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <label for="new-name" class="sr-only">اسم الموصل</label>
-        <input class="input" id="new-name" name="name" type="text" maxlength="80" placeholder="اسم جديد" required>
+        <input class="input" id="new-name" name="name" type="text" maxlength="80" placeholder="اسم جديد" required data-need="اكتب الاسم.">
         <label for="new-kind" class="sr-only">النوع</label>
-        <select class="input" id="new-kind" name="kind" required>
+        <select class="input" id="new-kind" name="kind" required data-need="اختر النوع: مخرج أو سواق.">
           <option value="">النوع…</option>
           <option value="outgoing">مخرج</option>
           <option value="driver">سواق</option>

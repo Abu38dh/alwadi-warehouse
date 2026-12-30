@@ -52,7 +52,7 @@
     <input type="hidden" name="on" value="<%= demoScan ? '0' : '1' %>">
     <% if (!demoScan) { %>
       <label for="demo-scan-number" class="sr-only">رقم الفسح المطبوع</label>
-      <input class="input" id="demo-scan-number" name="number" type="text" inputmode="numeric" maxlength="40" required placeholder="رقم الفسح المطبوع" dir="ltr">
+      <input class="input" id="demo-scan-number" name="number" type="text" inputmode="numeric" maxlength="40" required placeholder="رقم الفسح المطبوع" dir="ltr" data-need="اكتب رقم الفسح.">
     <% } %>
     <button type="submit" class="btn btn-primary"><%= demoScan ? 'أوقفه' : 'شغّله' %></button>
   </form>
@@ -64,7 +64,7 @@
   <form method="post" action="/admin/data/documents/remove" class="inline-add" data-once data-confirm="تحذف هذا الفسح نهائياً؟" data-confirm-danger>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <label for="del-number" class="sr-only">رقم الفسح</label>
-    <input class="input" id="del-number" name="number" type="text" inputmode="numeric" maxlength="40" required placeholder="رقم الفسح أو #146" dir="ltr">
+    <input class="input" id="del-number" name="number" type="text" inputmode="numeric" maxlength="40" required placeholder="رقم الفسح أو #146" dir="ltr" data-need="اكتب رقم الفسح.">
     <button type="submit" class="btn btn-danger">حذف</button>
   </form>
 </section>
